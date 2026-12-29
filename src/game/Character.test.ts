@@ -13,32 +13,32 @@ describe("Character", () => {
   it("starts at the spawn point", () => {
     const character = new Character(new THREE.Scene(), { x: 3, z: -2 });
 
-    expect(character.mesh.position.x).toBe(3);
-    expect(character.mesh.position.z).toBe(-2);
+    expect(character.root.position.x).toBe(3);
+    expect(character.root.position.z).toBe(-2);
   });
 
   it("does not move without input", () => {
     const character = createCharacter();
     character.update(1, { x: 0, z: 0 }, BOUNDS);
 
-    expect(character.mesh.position.x).toBe(0);
-    expect(character.mesh.position.z).toBe(0);
+    expect(character.root.position.x).toBe(0);
+    expect(character.root.position.z).toBe(0);
   });
 
   it("moves 4 units per second along the move vector", () => {
     const character = createCharacter();
     character.update(0.5, { x: 1, z: 0 }, BOUNDS);
 
-    expect(character.mesh.position.x).toBeCloseTo(2);
-    expect(character.mesh.position.z).toBe(0);
+    expect(character.root.position.x).toBeCloseTo(2);
+    expect(character.root.position.z).toBe(0);
   });
 
   it("stays inside the world bounds", () => {
     const character = createCharacter();
     character.update(100, { x: 1, z: -1 }, BOUNDS);
 
-    expect(character.mesh.position.x).toBeCloseTo(BOUNDS.maxX - 0.5);
-    expect(character.mesh.position.z).toBeCloseTo(BOUNDS.minZ + 0.5);
+    expect(character.root.position.x).toBeCloseTo(BOUNDS.maxX - 0.5);
+    expect(character.root.position.z).toBeCloseTo(BOUNDS.minZ + 0.5);
   });
 
   it("is blocked by a building in its path", () => {
@@ -47,7 +47,7 @@ describe("Character", () => {
 
     character.update(0.25, { x: 1, z: 0 }, BOUNDS, [wall]);
 
-    expect(character.mesh.position.x).toBe(0);
+    expect(character.root.position.x).toBe(0);
   });
 
   it("slides along a wall when moving diagonally into it", () => {
@@ -56,7 +56,53 @@ describe("Character", () => {
 
     character.update(0.25, { x: Math.SQRT1_2, z: Math.SQRT1_2 }, BOUNDS, [wall]);
 
-    expect(character.mesh.position.x).toBe(0);
-    expect(character.mesh.position.z).toBeCloseTo(Math.SQRT1_2);
+    expect(character.root.position.x).toBe(0);
+    expect(character.root.position.z).toBeCloseTo(Math.SQRT1_2);
+  });
+
+  it("turns to face the direction it moves in", () => {
+    const character = createCharacter();
+
+    for (let i = 0; i < 60; i++) character.update(1 / 60, { x: 1, z: 0 }, BOUNDS);
+    expect(character.facing).toBeCloseTo(Math.PI / 2, 2);
+
+    for (let i = 0; i < 60; i++) character.update(1 / 60, { x: 0, z: -1 }, BOUNDS);
+    expect(Math.abs(character.facing) % (2 * Math.PI)).toBeCloseTo(Math.PI, 2);
+  });
+
+  it("has no animation until a model is set", () => {
+    const character = createCharacter();
+    character.update(1 / 60, { x: 1, z: 0 }, BOUNDS);
+
+    expect(character.currentAnimation).toBeNull();
+  });
+
+  it("plays Walk while moving and Idle while standing", () => {
+    const character = createCharacter();
+    const model = new THREE.Group();
+    const track = new THREE.NumberKeyframeTrack(".position[y]", [0, 1], [0, 0]);
+    character.setModel(model, [
+      new THREE.AnimationClip("Walk", 1, [track]),
+      new THREE.AnimationClip("Idle", 1, [track]),
+    ]);
+
+    expect(character.currentAnimation).toBe("Idle");
+
+    character.update(1 / 60, { x: 1, z: 0 }, BOUNDS);
+    expect(character.currentAnimation).toBe("Walk");
+
+    character.update(1 / 60, { x: 0, z: 0 }, BOUNDS);
+    expect(character.currentAnimation).toBe("Idle");
+  });
+
+  it("replaces the placeholder with the model and keeps its facing", () => {
+    const character = createCharacter();
+    for (let i = 0; i < 60; i++) character.update(1 / 60, { x: 1, z: 0 }, BOUNDS);
+
+    const model = new THREE.Group();
+    character.setModel(model, []);
+
+    expect(character.root.children).toEqual([model]);
+    expect(character.facing).toBeCloseTo(Math.PI / 2, 2);
   });
 });

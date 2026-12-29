@@ -5,24 +5,80 @@ import type { MoveVector } from "./InputController.ts";
 const MOVE_SPEED = 4; // units per second
 const HALF_SIZE = 0.5;
 
+/** The exported boy is ~1.75 units tall; this scales him to fit the world. */
+const MODEL_SCALE = 1.25;
+/** Distance one Walk cycle covers at normal speed (two steps), in world units. */
+const WALK_STRIDE = 1.25 * MODEL_SCALE;
+/** Caps the walk playback rate so fast movement looks brisk rather than frantic. */
+const MAX_WALK_TIME_SCALE = 2.2;
+const TURN_SPEED = 12; // how quickly the model turns to face the movement direction
+const FADE_SECONDS = 0.15;
+
+type AnimationName = "Walk" | "Idle";
+
 export class Character {
-  readonly mesh: THREE.Mesh;
+  /** Ground-level anchor used for movement, collision and the camera. */
+  readonly root = new THREE.Group();
+
+  #model: THREE.Object3D;
+  #mixer: THREE.AnimationMixer | null = null;
+  #actions = new Map<AnimationName, THREE.AnimationAction>();
+  #current: AnimationName | null = null;
 
   constructor(scene: THREE.Scene, spawn: { x: number; z: number } = { x: 0, z: 0 }) {
-    const geometry = new THREE.BoxGeometry(1, 3, 1);
-    const material = new THREE.MeshStandardMaterial({ color: 0xdb5f34 });
+    this.root.position.set(spawn.x, 0, spawn.z);
+    this.#model = this.#createPlaceholder();
+    this.root.add(this.#model);
+    scene.add(this.root);
+  }
 
-    this.mesh = new THREE.Mesh(geometry, material);
-    this.mesh.position.set(spawn.x, HALF_SIZE, spawn.z);
-    this.mesh.castShadow = true;
+  /** Name of the animation playing now, or null before a model is set. */
+  get currentAnimation(): AnimationName | null {
+    return this.#current;
+  }
 
-    scene.add(this.mesh);
+  /** Direction the model faces, as a rotation around Y (0 faces +Z). */
+  get facing(): number {
+    return this.#model.rotation.y;
+  }
+
+  /** Replaces the placeholder with a loaded model and its "Walk"/"Idle" clips. */
+  setModel(model: THREE.Object3D, clips: readonly THREE.AnimationClip[]): void {
+    model.scale.setScalar(MODEL_SCALE);
+    model.rotation.y = this.#model.rotation.y;
+    model.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) child.castShadow = true;
+    });
+
+    this.root.remove(this.#model);
+    this.root.add(model);
+    this.#model = model;
+
+    this.#mixer = new THREE.AnimationMixer(model);
+    this.#actions.clear();
+    for (const name of ["Walk", "Idle"] as const) {
+      const clip = THREE.AnimationClip.findByName(clips as THREE.AnimationClip[], name);
+      if (clip) this.#actions.set(name, this.#mixer.clipAction(clip));
+    }
+
+    this.#current = null;
+    this.#play("Idle");
   }
 
   update(delta: number, moveVector: MoveVector, bounds: AABB, colliders: readonly AABB[] = []): void {
-    if (moveVector.x === 0 && moveVector.z === 0) return;
+    const isMoving = moveVector.x !== 0 || moveVector.z !== 0;
 
-    const { x, z } = this.mesh.position;
+    if (isMoving) {
+      this.#move(delta, moveVector, bounds, colliders);
+      this.#turnTowards(Math.atan2(moveVector.x, moveVector.z), delta);
+    }
+
+    this.#play(isMoving ? "Walk" : "Idle");
+    this.#mixer?.update(delta);
+  }
+
+  #move(delta: number, moveVector: MoveVector, bounds: AABB, colliders: readonly AABB[]): void {
+    const { x, z } = this.root.position;
 
     // Resolve each axis separately so the character slides along a
     // building's wall instead of getting stuck when moving diagonally.
@@ -32,7 +88,7 @@ export class Character {
       bounds.maxX - HALF_SIZE
     );
     if (!this.#collidesWithAny(nextX, z, colliders)) {
-      this.mesh.position.x = nextX;
+      this.root.position.x = nextX;
     }
 
     const nextZ = THREE.MathUtils.clamp(
@@ -40,9 +96,45 @@ export class Character {
       bounds.minZ + HALF_SIZE,
       bounds.maxZ - HALF_SIZE
     );
-    if (!this.#collidesWithAny(this.mesh.position.x, nextZ, colliders)) {
-      this.mesh.position.z = nextZ;
+    if (!this.#collidesWithAny(this.root.position.x, nextZ, colliders)) {
+      this.root.position.z = nextZ;
     }
+  }
+
+  /** Eases the model's rotation toward a target angle along the shortest arc. */
+  #turnTowards(target: number, delta: number): void {
+    const current = this.#model.rotation.y;
+    const difference = THREE.MathUtils.euclideanModulo(target - current + Math.PI, Math.PI * 2) - Math.PI;
+    const step = Math.min(1, TURN_SPEED * delta);
+    this.#model.rotation.y = current + difference * step;
+  }
+
+  #play(name: AnimationName): void {
+    if (this.#current === name) return;
+    const next = this.#actions.get(name);
+    if (!next) return;
+
+    if (name === "Walk") {
+      next.timeScale = Math.min(MOVE_SPEED / WALK_STRIDE, MAX_WALK_TIME_SCALE);
+    }
+
+    const previous = this.#current ? this.#actions.get(this.#current) : undefined;
+    next.reset().play();
+    if (previous) next.crossFadeFrom(previous, FADE_SECONDS, false);
+
+    this.#current = name;
+  }
+
+  /** Shown until the real model finishes loading (and in tests, which never load it). */
+  #createPlaceholder(): THREE.Mesh {
+    const height = 2.2;
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(HALF_SIZE * 2, height, HALF_SIZE * 2),
+      new THREE.MeshStandardMaterial({ color: 0xdb5f34 })
+    );
+    mesh.position.y = height / 2;
+    mesh.castShadow = true;
+    return mesh;
   }
 
   #collidesWithAny(x: number, z: number, colliders: readonly AABB[]): boolean {

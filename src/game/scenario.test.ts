@@ -59,7 +59,7 @@ describe("createScenario", () => {
 
     walk(character, { x: 0, z: 1 }, 10);
 
-    expect(character.mesh.position.z).toBeGreaterThan(scenario.spawn.z + 35);
+    expect(character.root.position.z).toBeGreaterThan(scenario.spawn.z + 35);
   });
 
   it("lets the character walk along the beach sidewalk", () => {
@@ -67,6 +67,6 @@ describe("createScenario", () => {
 
     walk(character, { x: 1, z: 0 }, 8);
 
-    expect(character.mesh.position.x).toBeGreaterThan(scenario.spawn.x + 30);
+    expect(character.root.position.x).toBeGreaterThan(scenario.spawn.x + 30);
   });
 });

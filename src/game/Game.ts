@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { World } from "./World.ts";
 import { COLORS } from "./scenario.ts";
 import { Character } from "./Character.ts";
@@ -13,8 +14,11 @@ export class Game {
   readonly character: Character;
   readonly input: InputController;
 
-  // Offset kept constant from the character so the view follows it.
-  readonly cameraOffset = new THREE.Vector3(0, 14, 10);
+  // Offset kept constant from the character so the view follows it. The height
+  // stays above the tallest buildings so the camera never ends up inside one.
+  readonly cameraOffset = new THREE.Vector3(0, 10, 7.5);
+  /** Point on the character the camera aims at (roughly chest height). */
+  readonly cameraLookHeight = 1.2;
 
   constructor(container: HTMLElement) {
     this.clock = new THREE.Clock();
@@ -29,9 +33,20 @@ export class Game {
 
     this.world = new World(this.scene);
     this.character = new Character(this.scene, this.world.spawn);
+    this.#loadCharacterModel();
     this.input = new InputController();
 
     window.addEventListener("resize", () => this.#onResize());
+  }
+
+  /** Swaps the placeholder for the rigged model; the game stays playable if it fails. */
+  async #loadCharacterModel(): Promise<void> {
+    try {
+      const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/boy.glb`);
+      this.character.setModel(gltf.scene, gltf.animations);
+    } catch (error) {
+      console.error("Could not load the character model, keeping the placeholder.", error);
+    }
   }
 
   #createCamera(): THREE.PerspectiveCamera {
@@ -49,14 +64,14 @@ export class Game {
   }
 
   #updateCamera(): void {
-    const target = this.character.mesh.position;
+    const target = this.character.root.position;
 
     this.camera.position.set(
       target.x + this.cameraOffset.x,
       target.y + this.cameraOffset.y,
       target.z + this.cameraOffset.z
     );
-    this.camera.lookAt(target);
+    this.camera.lookAt(target.x, target.y + this.cameraLookHeight, target.z);
   }
 
   #createRenderer(container: HTMLElement): THREE.WebGLRenderer {
@@ -83,7 +98,7 @@ export class Game {
     const delta = this.clock.getDelta();
 
     this.character.update(delta, this.input.getMoveVector(), this.world.bounds, this.world.colliders);
-    this.world.followTarget(this.character.mesh.position);
+    this.world.followTarget(this.character.root.position);
     this.#updateCamera();
 
     this.renderer.render(this.scene, this.camera);

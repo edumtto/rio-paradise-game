@@ -10,9 +10,12 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "tsc && vitest run"
+    "check": "tsc && vitest run",
+    "model:build": "\"${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}\" -b --factory-startup --python-exit-code 1 -P tools/blender/build_character.py --",
+    "model:export": "\"${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}\" -b assets/character/boy.blend --python-exit-code 1 -P tools/blender/export_character.py"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "@types/three": "^0.186.0",
     "typescript": "^7.1.2",
     "vite": "^8.3.4",
