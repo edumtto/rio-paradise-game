@@ -15,8 +15,12 @@ Browser 3D game built with three.js, TypeScript and Vite.
 
 - `src/main.ts` — entry point, mounts `Game` into `#app`
 - `src/game/Game.ts` — scene, camera, renderer and the animation loop
-- `src/game/World.ts` — ground, lights, buildings and their collision boxes (`AABB`)
-- `src/game/Character.ts` — player mesh, movement and collision against buildings
+- `src/game/scenario.ts` — pure layout data (no three.js): ocean, sand, beach sidewalk,
+  avenue, city blocks, buildings, props, colliders, walkable bounds and spawn point.
+  Seeded, so the layout is the same on every load. Change the map here.
+- `src/game/World.ts` — turns the scenario into meshes and lights; the sun follows the character
+- `src/game/collision.ts` — `AABB` type and overlap helpers
+- `src/game/Character.ts` — player mesh, movement and collision against colliders
 - `src/game/InputController.ts` — keyboard (WASD/arrows) to normalized `MoveVector`
 - `*.test.ts` — Vitest unit tests, next to the file they test
 

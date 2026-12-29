@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { World } from "./World.ts";
+import { COLORS } from "./scenario.ts";
 import { Character } from "./Character.ts";
 import { InputController } from "./InputController.ts";
 
@@ -19,13 +20,15 @@ export class Game {
     this.clock = new THREE.Clock();
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x87ceeb);
+    this.scene.background = new THREE.Color(COLORS.sky);
+    // Fog hides where the ground and ocean planes end.
+    this.scene.fog = new THREE.Fog(COLORS.sky, 50, 110);
 
     this.camera = this.#createCamera();
     this.renderer = this.#createRenderer(container);
 
     this.world = new World(this.scene);
-    this.character = new Character(this.scene);
+    this.character = new Character(this.scene, this.world.spawn);
     this.input = new InputController();
 
     window.addEventListener("resize", () => this.#onResize());
@@ -36,7 +39,7 @@ export class Game {
       50,
       window.innerWidth / window.innerHeight,
       0.1,
-      100
+      150
     );
 
     camera.position.copy(this.cameraOffset);
@@ -79,7 +82,8 @@ export class Game {
   #tick(): void {
     const delta = this.clock.getDelta();
 
-    this.character.update(delta, this.input.getMoveVector(), this.world.buildings);
+    this.character.update(delta, this.input.getMoveVector(), this.world.bounds, this.world.colliders);
+    this.world.followTarget(this.character.mesh.position);
     this.#updateCamera();
 
     this.renderer.render(this.scene, this.camera);
