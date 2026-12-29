@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { InputController } from "./InputController.ts";
+
+function press(target: EventTarget, code: string, type: "keydown" | "keyup" = "keydown"): void {
+  target.dispatchEvent(Object.assign(new Event(type), { code }));
+}
+
+describe("InputController", () => {
+  it("returns a zero vector when no key is pressed", () => {
+    const input = new InputController(new EventTarget());
+
+    expect(input.getMoveVector()).toEqual({ x: 0, z: 0 });
+  });
+
+  it("maps WASD and arrow keys to directions", () => {
+    const target = new EventTarget();
+    const input = new InputController(target);
+
+    press(target, "KeyW");
+    expect(input.getMoveVector()).toEqual({ x: 0, z: -1 });
+
+    press(target, "KeyW", "keyup");
+    press(target, "ArrowRight");
+    expect(input.getMoveVector()).toEqual({ x: 1, z: 0 });
+  });
+
+  it("normalizes diagonal movement", () => {
+    const target = new EventTarget();
+    const input = new InputController(target);
+
+    press(target, "KeyS");
+    press(target, "KeyA");
+    const { x, z } = input.getMoveVector();
+
+    expect(Math.hypot(x, z)).toBeCloseTo(1);
+    expect(x).toBeLessThan(0);
+    expect(z).toBeGreaterThan(0);
+  });
+
+  it("cancels out opposite keys", () => {
+    const target = new EventTarget();
+    const input = new InputController(target);
+
+    press(target, "KeyA");
+    press(target, "KeyD");
+
+    expect(input.getMoveVector()).toEqual({ x: 0, z: 0 });
+  });
+});

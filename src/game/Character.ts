@@ -1,11 +1,14 @@
 import * as THREE from "three";
-import { World } from "./World.js";
+import { World, type AABB } from "./World.ts";
+import type { MoveVector } from "./InputController.ts";
 
 const MOVE_SPEED = 4; // units per second
 const HALF_SIZE = 0.5;
 
 export class Character {
-  constructor(scene) {
+  readonly mesh: THREE.Mesh;
+
+  constructor(scene: THREE.Scene) {
     const geometry = new THREE.BoxGeometry(1, 3, 1);
     const material = new THREE.MeshStandardMaterial({ color: 0xdb5f34 });
 
@@ -16,7 +19,7 @@ export class Character {
     scene.add(this.mesh);
   }
 
-  update(delta, moveVector, buildings = []) {
+  update(delta: number, moveVector: MoveVector, buildings: readonly AABB[] = []): void {
     if (moveVector.x === 0 && moveVector.z === 0) return;
 
     const limit = World.bounds - HALF_SIZE;
@@ -35,7 +38,7 @@ export class Character {
     }
   }
 
-  #collidesWithAny(x, z, buildings) {
+  #collidesWithAny(x: number, z: number, buildings: readonly AABB[]): boolean {
     return buildings.some((box) =>
       x + HALF_SIZE > box.minX &&
       x - HALF_SIZE < box.maxX &&

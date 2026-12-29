@@ -1,10 +1,21 @@
 import * as THREE from "three";
-import { World } from "./World.js";
-import { Character } from "./Character.js";
-import { InputController } from "./InputController.js";
+import { World } from "./World.ts";
+import { Character } from "./Character.ts";
+import { InputController } from "./InputController.ts";
 
 export class Game {
-  constructor(container) {
+  readonly clock: THREE.Clock;
+  readonly scene: THREE.Scene;
+  readonly camera: THREE.PerspectiveCamera;
+  readonly renderer: THREE.WebGLRenderer;
+  readonly world: World;
+  readonly character: Character;
+  readonly input: InputController;
+
+  // Offset kept constant from the character so the view follows it.
+  readonly cameraOffset = new THREE.Vector3(0, 14, 10);
+
+  constructor(container: HTMLElement) {
     this.clock = new THREE.Clock();
 
     this.scene = new THREE.Scene();
@@ -20,7 +31,7 @@ export class Game {
     window.addEventListener("resize", () => this.#onResize());
   }
 
-  #createCamera() {
+  #createCamera(): THREE.PerspectiveCamera {
     const camera = new THREE.PerspectiveCamera(
       50,
       window.innerWidth / window.innerHeight,
@@ -28,15 +39,13 @@ export class Game {
       100
     );
 
-    // Offset kept constant from the character so the view follows it.
-    this.cameraOffset = new THREE.Vector3(0, 14, 10);
     camera.position.copy(this.cameraOffset);
     camera.lookAt(0, 0, 0);
 
     return camera;
   }
 
-  #updateCamera() {
+  #updateCamera(): void {
     const target = this.character.mesh.position;
 
     this.camera.position.set(
@@ -47,7 +56,7 @@ export class Game {
     this.camera.lookAt(target);
   }
 
-  #createRenderer(container) {
+  #createRenderer(container: HTMLElement): THREE.WebGLRenderer {
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
@@ -57,17 +66,17 @@ export class Game {
     return renderer;
   }
 
-  #onResize() {
+  #onResize(): void {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
-  start() {
+  start(): void {
     this.renderer.setAnimationLoop(() => this.#tick());
   }
 
-  #tick() {
+  #tick(): void {
     const delta = this.clock.getDelta();
 
     this.character.update(delta, this.input.getMoveVector(), this.world.buildings);

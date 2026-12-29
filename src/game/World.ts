@@ -2,9 +2,26 @@ import * as THREE from "three";
 
 const GROUND_SIZE = 20;
 
+/** Axis-aligned bounding box on the XZ plane, used for collision. */
+export interface AABB {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+interface BuildingSpec {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+  color: number;
+}
+
 // Buildings sit near the ground's edges so they frame the scenario
 // without blocking the view of the character in the middle.
-const BUILDING_LAYOUT = [
+const BUILDING_LAYOUT: readonly BuildingSpec[] = [
   { x: -8, z: -8, width: 3, depth: 3, height: 5, color: 0xa3a3a3 },
   { x: 8, z: -8, width: 3, depth: 4, height: 7, color: 0x8c8c99 },
   { x: -8, z: 8, width: 4, depth: 3, height: 4, color: 0x9c8c7a },
@@ -14,7 +31,10 @@ const BUILDING_LAYOUT = [
 ];
 
 export class World {
-  constructor(scene) {
+  readonly group: THREE.Group;
+  readonly buildings: AABB[];
+
+  constructor(scene: THREE.Scene) {
     this.group = new THREE.Group();
 
     this.group.add(this.#createGround());
@@ -27,7 +47,7 @@ export class World {
     scene.add(this.group);
   }
 
-  #createGround() {
+  #createGround(): THREE.Mesh {
     const geometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
     const material = new THREE.MeshStandardMaterial({ color: 0x5fa84e });
     const ground = new THREE.Mesh(geometry, material);
@@ -38,9 +58,9 @@ export class World {
     return ground;
   }
 
-  #createBuildings() {
+  #createBuildings(): { group: THREE.Group; aabbs: AABB[] } {
     const group = new THREE.Group();
-    const aabbs = [];
+    const aabbs: AABB[] = [];
 
     for (const building of BUILDING_LAYOUT) {
       const { x, z, width, depth, height, color } = building;
@@ -66,7 +86,7 @@ export class World {
     return { group, aabbs };
   }
 
-  #createLights() {
+  #createLights(): THREE.Group {
     const group = new THREE.Group();
 
     const ambient = new THREE.AmbientLight(0xffffff, 0.6);
@@ -92,7 +112,7 @@ export class World {
   }
 
   /** Half-width of the ground, used by the character to clamp movement. */
-  static get bounds() {
+  static get bounds(): number {
     return GROUND_SIZE / 2;
   }
 }
