@@ -38,6 +38,8 @@ def export_glb():
         export_animation_mode="ACTIONS",
         export_force_sampling=True,
         export_materials="EXPORT",
+        export_image_format="JPEG",  # the texture is stored as PNG for editing; JPEG keeps the GLB small
+        export_jpeg_quality=90,
     )
     print(f"Exported {GLB_PATH}")
 

@@ -1,4 +1,4 @@
-"""Builds the boy character in Blender: low-poly mesh, armature and animations.
+"""Builds the boy character in Blender: low-poly mesh, texture, armature and animations.
 
 Run with:  npm run model:build            (refuses to overwrite an existing .blend)
            npm run model:build -- --force (regenerates it from scratch)
@@ -7,6 +7,13 @@ The result is saved to assets/character/boy.blend, which is the source for
 manual refining in Blender, and exported to public/models/boy.glb for the game.
 After editing the .blend by hand, re-export with `npm run model:export` instead
 of rebuilding, or the manual changes are lost.
+
+The texture, assets/character/boy_texture.png, is generated from the painted
+sheet texture_sheet.jpg: the white background around the face, shirt and shorts
+is filled in, irises are painted into the empty eye sockets, and flat color
+swatches are painted over the unused hand drawings. Every mesh shares one
+material that samples it, so UVs can be refined (or the PNG painted over) in
+Blender without touching the rest.
 
 Conventions (Blender space): Z is up, the character faces -Y, so its left side
 is +X. Units are meters; the boy is about 1.75 tall.
@@ -19,44 +26,33 @@ import sys
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from export_character import export_glb  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-BLEND_PATH = os.path.join(ROOT, "assets", "character", "boy.blend")
-REFERENCE_PATH = os.path.join(ROOT, "assets", "character", "reference.jpg")
-
-COLORS = {
-    "Skin": (0.94, 0.70, 0.54),
-    "Hair": (0.36, 0.22, 0.13),
-    "Shirt": (0.96, 0.82, 0.25),
-    "Shorts": (0.25, 0.55, 0.32),
-    "Sandals": (0.24, 0.39, 0.72),
-    "EyeWhite": (0.97, 0.97, 0.97),
-    "Iris": (0.30, 0.18, 0.10),
-    "Pupil": (0.03, 0.03, 0.03),
-    "Mouth": (0.55, 0.17, 0.17),
-    "Teeth": (0.98, 0.98, 0.95),
-    "Cheek": (0.95, 0.55, 0.50),
-    "ToucanBlack": (0.06, 0.06, 0.07),
-    "ToucanBeak": (0.98, 0.55, 0.10),
-}
+CHARACTER_DIR = os.path.join(ROOT, "assets", "character")
+BLEND_PATH = os.path.join(CHARACTER_DIR, "boy.blend")
+REFERENCE_PATH = os.path.join(CHARACTER_DIR, "reference.jpg")
+SHEET_PATH = os.path.join(CHARACTER_DIR, "texture_sheet.jpg")
+TEXTURE_PATH = os.path.join(CHARACTER_DIR, "boy_texture.png")
 
 # Bone name -> (head, tail, parent). Names use Blender's .L/.R convention so
-# X-mirror editing and pose flipping work when refining the rig.
+# X-mirror editing and pose flipping work when refining the rig. Proportions
+# follow the reference: a big head on a short body.
 BONES = {
-    "Hips": ((0, 0, 0.56), (0, 0, 0.68), None),
-    "Spine": ((0, 0, 0.68), (0, 0, 0.96), "Hips"),
-    "Neck": ((0, 0, 0.96), (0, 0, 1.04), "Spine"),
-    "Head": ((0, 0, 1.04), (0, 0, 1.60), "Neck"),
-    "UpperArm.L": ((0.20, 0, 0.93), (0.31, 0, 0.75), "Spine"),
-    "LowerArm.L": ((0.31, 0, 0.75), (0.39, 0, 0.58), "UpperArm.L"),
-    "Hand.L": ((0.39, 0, 0.58), (0.43, 0, 0.49), "LowerArm.L"),
-    "Thigh.L": ((0.10, 0, 0.54), (0.10, 0, 0.30), "Hips"),
-    "Shin.L": ((0.10, 0, 0.30), (0.10, 0, 0.07), "Thigh.L"),
-    "Foot.L": ((0.10, 0, 0.07), (0.10, -0.13, 0.02), "Shin.L"),
+    "Hips": ((0, 0, 0.46), (0, 0, 0.56), None),
+    "Spine": ((0, 0, 0.56), (0, 0, 0.88), "Hips"),
+    "Neck": ((0, 0, 0.88), (0, 0, 0.98), "Spine"),
+    "Head": ((0, 0, 0.98), (0, 0, 1.62), "Neck"),
+    "UpperArm.L": ((0.19, 0, 0.84), (0.28, 0, 0.66), "Spine"),
+    "LowerArm.L": ((0.28, 0, 0.66), (0.35, 0, 0.50), "UpperArm.L"),
+    "Hand.L": ((0.35, 0, 0.50), (0.39, 0, 0.41), "LowerArm.L"),
+    "Thigh.L": ((0.09, 0, 0.44), (0.09, 0, 0.25), "Hips"),
+    "Shin.L": ((0.09, 0, 0.25), (0.09, 0, 0.06), "Thigh.L"),
+    "Foot.L": ((0.09, 0, 0.06), (0.09, -0.12, 0.02), "Shin.L"),
 }
 for name in [n for n in BONES if n.endswith(".L")]:
     head, tail, parent = BONES[name]
@@ -71,43 +67,219 @@ WALK_FRAMES = 24  # one full cycle (two steps)
 IDLE_FRAMES = 48
 
 
-# --- Scene setup ---------------------------------------------------------------
+def bone_head(name):
+    return Vector(BONES[name][0])
 
 
-def reset_scene():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    scene = bpy.context.scene
-    scene.render.fps = FPS
-    scene.unit_settings.system = "METRIC"
-    return scene
+def bone_tail(name):
+    return Vector(BONES[name][1])
 
 
-def make_materials():
-    materials = {}
-    for name, rgb in COLORS.items():
-        mat = bpy.data.materials.new(name)
-        mat.use_nodes = True
-        bsdf = mat.node_tree.nodes["Principled BSDF"]
-        bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
-        bsdf.inputs["Roughness"].default_value = 0.85
-        mat.diffuse_color = (*rgb, 1.0)  # viewport solid-mode color
-        materials[name] = mat
-    return materials
+# --- Texture ------------------------------------------------------------------------
+#
+# Regions of the 1024x1024 sheet, in pixels from its top-left corner.
+
+SHEET_SIZE = 1024
+FACE_RECT = (0, 100, 360, 420)  # bald face with empty eye sockets
+SHIRT_FRONT_RECT = (305, 15, 580, 238)
+SHIRT_BACK_RECT = (515, 212, 785, 438)
+SHORTS_FRONT_RECT = (300, 435, 537, 607)
+SHORTS_BACK_RECT = (538, 435, 775, 607)
+EYE_SOCKETS = ((125, 228), (235, 228))
+IRIS_SOURCE = ((605, 690), 25)  # center and radius of a painted iris on the sheet
+
+# Flat color swatches painted over the hand drawings, which the model doesn't use.
+SWATCH_SIZE = (50, 45)
+SWATCHES = {
+    "Skin": (535, 825),
+    "SkinShade": (590, 825),
+    "Blue": (535, 875),
+    "White": (590, 875),
+    "Yellow": (535, 925),
+    "Green": (590, 925),
+    "Hair": (535, 975),
+    "Dark": (590, 975),
+}
+
+
+def load_sheet():
+    image = bpy.data.images.load(SHEET_PATH)
+    width, height = image.size
+    pixels = np.empty(width * height * 4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    bpy.data.images.remove(image)
+    return pixels.reshape(height, width, 4)[::-1].copy()  # top row first
+
+
+def sample(px, x, y, radius=3):
+    return px[y - radius:y + radius + 1, x - radius:x + radius + 1, :3].reshape(-1, 3).mean(axis=0)
+
+
+def fill_background(px, rect, color):
+    """Flood-fills the white background reachable from the rect's border with a color."""
+    x0, y0, x1, y1 = rect
+    region = px[y0:y1, x0:x1]
+    white = region[:, :, :3].min(axis=2) > 0.95
+    filled = np.zeros_like(white)
+    filled[0, :], filled[-1, :], filled[:, 0], filled[:, -1] = white[0, :], white[-1, :], white[:, 0], white[:, -1]
+    while True:
+        grown = filled.copy()
+        grown[1:, :] |= filled[:-1, :]
+        grown[:-1, :] |= filled[1:, :]
+        grown[:, 1:] |= filled[:, :-1]
+        grown[:, :-1] |= filled[:, 1:]
+        grown &= white
+        if (grown == filled).all():
+            break
+        filled = grown
+    region[filled, :3] = color
+
+
+def paint_iris(px, socket):
+    """Copies the sheet's painted iris, scaled down, into an empty eye socket."""
+    (sx, sy), source_radius = IRIS_SOURCE
+    cx, cy = socket
+    # The socket is the pale area around its center (eye white, not skin).
+    window = px[cy - 40:cy + 41, cx - 40:cx + 41, :3]
+    pale = (window[:, :, 1] > 0.84) & (window[:, :, 2] > 0.76)
+    ys, xs = np.nonzero(pale)
+    cx, cy = cx - 40 + int(xs.mean()), cy - 40 + int(ys.mean())
+    radius = int(0.55 * min(np.ptp(xs), np.ptp(ys)) / 2)
+    cy += radius // 5  # look slightly down, toward the player
+
+    scale = source_radius / radius
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            if dx * dx + dy * dy > radius * radius:
+                continue
+            x, y = cx + dx, cy + dy
+            r, g, b = px[y, x, :3]
+            if not (g > 0.8 and b > 0.7):
+                continue  # keep the eyelid outline over the iris
+            px[y, x, :3] = px[sy + round(dy * scale), sx + round(dx * scale), :3]
+
+
+def build_texture():
+    px = load_sheet()
+    colors = {
+        "Skin": (sample(px, 180, 140) + sample(px, 180, 385)) / 2,
+        "SkinShade": sample(px, 55, 105),
+        "Blue": np.array((0.20, 0.38, 0.72)),
+        "White": np.array((0.93, 0.93, 0.92)),
+        "Yellow": sample(px, 650, 330),
+        "Green": sample(px, 600, 520),
+        "Hair": sample(px, 835, 565),
+        "Dark": np.array((0.22, 0.13, 0.09)),
+    }
+    fill_background(px, FACE_RECT, colors["Skin"])
+    fill_background(px, SHIRT_FRONT_RECT, colors["Yellow"])
+    fill_background(px, SHIRT_BACK_RECT, colors["Yellow"])
+    fill_background(px, SHORTS_FRONT_RECT, colors["Green"])
+    fill_background(px, SHORTS_BACK_RECT, colors["Green"])
+    for socket in EYE_SOCKETS:
+        paint_iris(px, socket)
+    w, h = SWATCH_SIZE
+    for name, (x, y) in SWATCHES.items():
+        px[y:y + h, x:x + w, :3] = colors[name]
+
+    image = bpy.data.images.new("BoyTexture", SHEET_SIZE, SHEET_SIZE)
+    image.pixels.foreach_set(px[::-1].ravel())
+    image.filepath_raw = TEXTURE_PATH
+    image.file_format = "PNG"
+    image.save()
+    return image
+
+
+def make_material(image):
+    mat = bpy.data.materials.new("Boy")
+    nodes = mat.node_tree.nodes
+    bsdf = nodes["Principled BSDF"]
+    bsdf.inputs["Roughness"].default_value = 0.85
+    texture = nodes.new("ShaderNodeTexImage")
+    texture.image = image
+    texture.location = (-400, 300)
+    mat.node_tree.links.new(texture.outputs["Color"], bsdf.inputs["Base Color"])
+    return mat
+
+
+# --- UV mapping -----------------------------------------------------------------------
+#
+# Each part gets a function (position, face normal) -> sheet pixel. Painted parts
+# are projected onto their region of the sheet, everything else onto a swatch.
+
+
+def swatch(name):
+    x, y = SWATCHES[name]
+    w, h = SWATCH_SIZE
+    cx, cy = x + w / 2, y + h / 2
+
+    # Spread the UVs a little inside the swatch so faces aren't degenerate in the UV editor.
+    def uv(co, normal):
+        return (cx + 0.35 * w * math.sin(co.x * 13 + co.y * 7), cy + 0.35 * h * math.sin(co.z * 11 + co.y * 5))
+
+    return uv
+
+
+def front_back(front, back, fallback=None, threshold=0.0):
+    """Projects faces pointing forward with `front`, backward with `back`, others with `fallback`."""
+
+    def uv(co, normal):
+        if normal.y < -threshold:
+            return front(co)
+        if back is not None and (normal.y > threshold or fallback is None):
+            return back(co)
+        return fallback(co, normal)
+
+    return uv
+
+
+def clamp(value, low, high):
+    return max(low, min(high, value))
+
+
+# Painted face: eye sockets at x = ±0.13, eyes at z = 1.29.
+face_uv = front_back(
+    lambda co: (180 + co.x * 420, clamp(228 - (co.z - 1.29) * 470, 112, 418)),
+    None,
+    fallback=swatch("Skin"),
+    threshold=0.3,
+)
+# Shirt front with the toucan, and back, covering z = 0.50 (hem) to 0.94 (collar).
+shirt_uv = front_back(
+    lambda co: (440 + co.x * 430, clamp(232 - (co.z - 0.50) * 432, 40, 232)),
+    lambda co: (650 - co.x * 430, clamp(430 - (co.z - 0.50) * 432, 238, 430)),
+)
+# Shorts front with the drawstring, and back with pockets, from z = 0.60 to 0.30.
+shorts_uv = front_back(
+    lambda co: (418 + co.x * 520, clamp(442 + (0.60 - co.z) * 527, 442, 600)),
+    lambda co: (656 - co.x * 520, clamp(442 + (0.60 - co.z) * 527, 442, 600)),
+)
+
+
+def hair_uv(co, normal):
+    # Top-down projection onto the painted strands of the big hair piece.
+    return (900 + co.x * 150, 415 + co.y * 150)
+
+
+def sole_uv(co, normal):
+    return swatch("White" if normal.z > 0.7 else "Blue")(co, normal)
 
 
 # --- Mesh building ----------------------------------------------------------------
 #
-# Every part is a small primitive rigidly bound to one bone (weight 1.0). Parts
-# are later joined into a handful of objects (Body, Hair, Face, Shirt, Shorts,
-# Sandals) so they stay easy to select and refine separately in Blender.
+# Parts are built from small primitives and tubes, each with UVs and vertex
+# weights, then joined into a handful of objects (Body, Head, Hair, Shirt,
+# Shorts, Sandals) so they stay easy to select and refine separately in Blender.
+# Weights are either a single bone (rigid) or a function of the vertex position,
+# which tubes use to blend smoothly across elbows, knees and shoulders.
 
 
 class Parts:
-    def __init__(self, materials):
-        self.materials = materials
+    def __init__(self, material):
+        self.material = material
         self.objects = {}  # group name -> list of objects to join
 
-    def add(self, group, material, bone, build, matrix=Matrix.Identity(4), jitter=0.0, seed=0):
+    def add(self, group, build, uv, weights, matrix=Matrix.Identity(4), jitter=0.0, seed=0):
         bm = bmesh.new()
         build(bm)
         bmesh.ops.transform(bm, matrix=matrix, verts=bm.verts)
@@ -115,16 +287,28 @@ class Parts:
             rng = random.Random(seed)
             for v in bm.verts:
                 v.co += Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * jitter
+        bm.normal_update()
 
-        mesh = bpy.data.meshes.new(f"{group}_{material}_{bone}")
+        uv_layer = bm.loops.layers.uv.new("UVMap")
+        for face in bm.faces:
+            face.smooth = False  # faceted low-poly look
+            for loop in face.loops:
+                x, y = uv(loop.vert.co, face.normal)
+                loop[uv_layer].uv = (x / SHEET_SIZE, 1 - y / SHEET_SIZE)
+
+        mesh = bpy.data.meshes.new(group)
         bm.to_mesh(mesh)
         bm.free()
-        mesh.materials.append(self.materials[material])
+        mesh.materials.append(self.material)
 
         obj = bpy.data.objects.new(mesh.name, mesh)
         bpy.context.scene.collection.objects.link(obj)
-        vgroup = obj.vertex_groups.new(name=bone)
-        vgroup.add(list(range(len(mesh.vertices))), 1.0, "REPLACE")
+        weight_fn = (lambda co: {weights: 1.0}) if isinstance(weights, str) else weights
+        for vertex in mesh.vertices:
+            for bone, weight in weight_fn(vertex.co).items():
+                if weight > 0.001:
+                    group_ = obj.vertex_groups.get(bone) or obj.vertex_groups.new(name=bone)
+                    group_.add([vertex.index], weight, "REPLACE")
         self.objects.setdefault(group, []).append(obj)
         return obj
 
@@ -180,120 +364,216 @@ def along(start, end):
     return (start + end) / 2, rotation, direction.length
 
 
-def limb(parts, group, material, bone, start, end, radius_start, radius_end, segments=6):
+def spike(parts, group, uv, bone, start, end, radius, segments=5, jitter=0.0, seed=0):
     middle, rotation, length = along(start, end)
     # create_cone puts radius1 at -Z, which `along` maps to the start point.
-    parts.add(group, material, bone, cone(radius_start, radius_end, length, segments), at(middle, rotation=rotation))
+    parts.add(group, cone(radius, 0.004, length, segments), uv, bone, at(middle, rotation=rotation),
+              jitter=jitter, seed=seed)
+
+
+def tube(points, radii, segments=6):
+    """Builds a capped tube through `points`; each radius is a number or an (x, y) ellipse.
+
+    Rings are perpendicular to the path, with a flat face (not an edge) facing -Y
+    so painted fronts and backs project cleanly.
+    """
+    points = [Vector(p) for p in points]
+
+    def build(bm):
+        rings = []
+        for i, (point, radius) in enumerate(zip(points, radii)):
+            rx, ry = radius if isinstance(radius, tuple) else (radius, radius)
+            tangent = (points[min(i + 1, len(points) - 1)] - points[max(i - 1, 0)]).normalized()
+            u = Vector((0, 1, 0)).cross(tangent).normalized()
+            v = tangent.cross(u)
+            ring = []
+            for k in range(segments):
+                angle = 2 * math.pi * k / segments - math.pi / 2 - math.pi / segments
+                ring.append(bm.verts.new(point + u * rx * math.cos(angle) + v * ry * math.sin(angle)))
+            rings.append(ring)
+        for a, b in zip(rings, rings[1:]):
+            for k in range(segments):
+                bm.faces.new((a[k], a[(k + 1) % segments], b[(k + 1) % segments], b[k]))
+        bm.faces.new(rings[0])
+        bm.faces.new(rings[-1])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+    return build
+
+
+def chain_weights(points, ring_weights):
+    """Weights interpolated along a polyline: each point has a {bone: weight} dict."""
+    points = [Vector(p) for p in points]
+
+    def weights(co):
+        best = None
+        for i, (a, b) in enumerate(zip(points, points[1:])):
+            segment = b - a
+            t = clamp((co - a).dot(segment) / segment.length_squared, 0.0, 1.0)
+            distance = (a + segment * t - co).length
+            if best is None or distance < best[0]:
+                best = (distance, i, t)
+        _, i, t = best
+        result = {}
+        for bone, weight in ring_weights[i].items():
+            result[bone] = result.get(bone, 0.0) + weight * (1 - t)
+        for bone, weight in ring_weights[i + 1].items():
+            result[bone] = result.get(bone, 0.0) + weight * t
+        return result
+
+    return weights
+
+
+def blend(a, b, t=0.5):
+    return {a: 1 - t, b: t}
+
+
+def lerp(a, b, t):
+    return Vector(a).lerp(Vector(b), t)
+
+
+def jointed_tube(parts, group, uv, path, radii, ring_weights, segments=6):
+    parts.add(group, tube(path, radii, segments), uv, chain_weights(path, ring_weights))
 
 
 def build_body(parts):
-    # Head and neck.
-    parts.add("Body", "Skin", "Head", ico(0.30, 2), at((0, 0, 1.32), (1.0, 0.95, 1.0)))
-    for side in (1, -1):
-        parts.add("Body", "Skin", "Head", uv_sphere(0.06, 6, 5), at((0.295 * side, 0.01, 1.30), (0.45, 0.8, 1.0)))
-    parts.add("Body", "Skin", "Head", uv_sphere(0.032, 6, 4), at((0, -0.295, 1.27), (1.0, 0.8, 0.9)))
-    parts.add("Body", "Skin", "Neck", cone(0.085, 0.08, 0.14, 6), at((0, 0, 1.01)))
+    skin = swatch("Skin")
+
+    # Neck, reaching up into the head so it never shows a gap.
+    neck = [(0, 0, 0.84), (0, 0, 0.94), (0, 0, 1.08)]
+    jointed_tube(parts, "Body", skin, neck, [0.062, 0.06, 0.058],
+                 [{"Spine": 1}, blend("Spine", "Neck"), blend("Neck", "Head", 0.7)])
 
     for side, suffix in ((1, "L"), (-1, "R")):
-        shoulder, elbow, wrist, hand_end = (Vector(BONES[f"{b}.{suffix}"][i]) for b, i in
-                                            (("UpperArm", 0), ("LowerArm", 0), ("Hand", 0), ("Hand", 1)))
-        limb(parts, "Body", "Skin", f"UpperArm.{suffix}", shoulder, elbow, 0.058, 0.052)
-        parts.add("Body", "Skin", f"LowerArm.{suffix}", uv_sphere(0.053, 6, 4), at(elbow))
-        limb(parts, "Body", "Skin", f"LowerArm.{suffix}", elbow, wrist, 0.052, 0.046)
-        middle, rotation, _ = along(wrist, hand_end)
-        parts.add("Body", "Skin", f"Hand.{suffix}", uv_sphere(0.065, 6, 5), at(middle, (0.6, 0.9, 1.25), rotation))
+        upper, lower, hand = f"UpperArm.{suffix}", f"LowerArm.{suffix}", f"Hand.{suffix}"
+        shoulder, elbow, wrist = bone_head(upper), bone_head(lower), bone_head(hand)
+        arm = [shoulder - (elbow - shoulder) * 0.15, lerp(shoulder, elbow, 0.7), elbow,
+               lerp(elbow, wrist, 0.3), wrist]
+        jointed_tube(parts, "Body", skin, arm, [0.05, 0.047, 0.045, 0.043, 0.038],
+                     [blend(upper, "Spine", 0.3), {upper: 1}, blend(upper, lower), {lower: 1}, blend(lower, hand)])
 
-        hip, knee, ankle = (Vector(BONES[f"{b}.{suffix}"][0]) for b in ("Thigh", "Shin", "Foot"))
-        limb(parts, "Body", "Skin", f"Thigh.{suffix}", hip, knee, 0.068, 0.062)
-        parts.add("Body", "Skin", f"Shin.{suffix}", uv_sphere(0.062, 6, 4), at(knee))
-        limb(parts, "Body", "Skin", f"Shin.{suffix}", knee, ankle, 0.062, 0.052)
-        parts.add("Body", "Skin", f"Foot.{suffix}", cube(), at((0.10 * side, -0.035, 0.045), (0.09, 0.17, 0.055)))
+        # Mitten hand with a thumb pointing forward.
+        middle, rotation, _ = along(wrist, bone_tail(hand))
+        parts.add("Body", uv_sphere(0.06, 8, 5), skin, hand, at(middle, (0.55, 0.9, 1.25), rotation))
+        spike(parts, "Body", skin, hand, middle + Vector((-0.01 * side, -0.02, 0.02)),
+              middle + Vector((-0.01 * side, -0.07, -0.02)), 0.022, 6)
+
+        thigh, shin, foot = f"Thigh.{suffix}", f"Shin.{suffix}", f"Foot.{suffix}"
+        hip, knee, ankle = bone_head(thigh), bone_head(shin), bone_head(foot)
+        leg = [hip, lerp(hip, knee, 0.7), knee, lerp(knee, ankle, 0.3), ankle]
+        jointed_tube(parts, "Body", skin, leg, [0.058, 0.054, 0.05, 0.048, 0.04],
+                     [blend(thigh, "Hips", 0.4), {thigh: 1}, blend(thigh, shin), {shin: 1}, blend(shin, foot)])
+        parts.add("Body", uv_sphere(0.06, 8, 5), skin, foot, at((0.09 * side, -0.045, 0.04), (0.75, 1.55, 0.6)))
 
 
-def build_face(parts):
+def build_head(parts):
+    def head_shape(bm):
+        bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=10, radius=1.0)
+        for v in bm.verts:
+            if v.co.z < 0:
+                v.co.x *= 1 - 0.2 * -v.co.z  # narrower jaw and a rounder chin
+                v.co.y *= 1 - 0.1 * -v.co.z
+            v.co.x *= 1 + 0.06 * math.exp(-((v.co.z + 0.25) / 0.3) ** 2)  # chubby cheeks
+
+    parts.add("Head", head_shape, face_uv, "Head", at((0, 0, 1.30), (0.30, 0.28, 0.31)))
+    parts.add("Head", uv_sphere(0.032, 8, 6), face_uv, "Head", at((0, -0.258, 1.215), (1.0, 0.6, 0.8)))
     for side in (1, -1):
-        x = 0.11 * side
-        # Eyes are shallow discs pressed onto the face so they don't bulge out in profile.
-        parts.add("Face", "EyeWhite", "Head", uv_sphere(0.075, 10, 8), at((x, -0.25, 1.34), (1.0, 0.35, 1.1)))
-        parts.add("Face", "Iris", "Head", uv_sphere(0.048, 10, 6), at((x, -0.272, 1.335), (1.0, 0.25, 1.1)))
-        parts.add("Face", "Pupil", "Head", uv_sphere(0.026, 8, 5), at((x, -0.282, 1.335), (1.0, 0.25, 1.1)))
-        parts.add("Face", "EyeWhite", "Head", uv_sphere(0.012, 6, 4), at((x + 0.016, -0.288, 1.355), (1, 0.4, 1)))
-        brow_tilt = Quaternion((0, 1, 0), math.radians(-12 * side))
-        parts.add("Face", "Iris", "Head", cube(), at((x, -0.272, 1.435), (0.10, 0.025, 0.022), brow_tilt))
-        parts.add("Face", "Cheek", "Head", uv_sphere(0.045, 8, 5), at((0.19 * side, -0.205, 1.235), (1, 0.3, 0.75)))
-
-    # Big open smile with a gap-toothed top row, like the reference.
-    parts.add("Face", "Mouth", "Head", uv_sphere(0.075, 10, 6), at((0, -0.255, 1.185), (1.0, 0.3, 0.55)))
-    for side in (1, -1):
-        parts.add("Face", "Teeth", "Head", cube(), at((0.022 * side, -0.274, 1.212), (0.035, 0.01, 0.022)))
+        parts.add("Head", uv_sphere(0.06, 8, 6), swatch("Skin"), "Head", at((0.29 * side, 0.02, 1.26), (0.4, 0.75, 1.0)))
+        parts.add("Head", uv_sphere(0.03, 6, 4), swatch("SkinShade"), "Head",
+                  at((0.305 * side, 0.01, 1.26), (0.3, 0.6, 0.9)))
 
 
 def build_hair(parts):
-    """Curly, voluminous hair: a jittered shell plus clusters of low-poly curls."""
-    center = Vector((0, 0.025, 1.36))
+    """Big curly hair: a jittered shell, low-poly curls for volume and spiky tufts."""
+    center = Vector((0, 0.03, 1.36))
+    radii = Vector((0.35, 0.34, 0.33))
 
     def shell(bm):
-        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.335)
-        # Cut away the face, and the lower sides more at the front than at the nape.
+        bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)  # 162 verts
+        # Open the face up to the hairline, and the sides down to the ears; longer at the nape.
         cut = [v for v in bm.verts
-               if (v.co.y < -0.10 and v.co.z < 0.03) or v.co.z < (-0.16 if v.co.y < 0.1 else -0.26)]
+               if (v.co.y < -0.35 and v.co.z < 0.30) or (v.co.y < 0.25 and v.co.z < -0.15) or v.co.z < -0.9]
         bmesh.ops.delete(bm, geom=cut, context="VERTS")
+        for v in bm.verts:
+            if v.co.y > 0 and v.co.z < 0.2:
+                v.co.y *= 1.2  # fuller at the back, so the skull never pokes through
 
-    parts.add("Hair", "Hair", "Head", shell, at(center, (1.08, 1.02, 0.98)), jitter=0.02, seed=7)
+    parts.add("Hair", shell, hair_uv, "Head", at(center, radii), jitter=0.018, seed=7)
+
+    def on_shell(direction, scale=0.95):
+        return center + Vector(tuple(d * r * scale for d, r in zip(direction, radii)))
 
     rng = random.Random(3)
     curls = []
-    while len(curls) < 38:
-        direction = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.45, 1))).normalized()
-        if direction.y < -0.3 and direction.z < 0.45:
+    while len(curls) < 34:
+        direction = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.55, 1))).normalized()
+        if direction.y < -0.3 and direction.z < 0.5:
             continue  # keep the face clear
-        if direction.z < -0.1 and direction.y < 0.2:
+        if direction.z < -0.15 and direction.y < 0.3:
             continue  # no curls below the ears except at the back
         curls.append(direction)
-
-    # Bangs falling over the top of the forehead.
-    for x in (-0.45, -0.22, 0.0, 0.22, 0.45):
-        curls.append(Vector((x, -0.8, 0.55)).normalized())
-
     for i, direction in enumerate(curls):
-        radius = rng.uniform(0.07, 0.10)
-        parts.add("Hair", "Hair", "Head", ico(radius, 1), at(center + direction * 0.31, (1.0, 1.0, 0.85)),
+        parts.add("Hair", ico(rng.uniform(0.07, 0.1), 1), hair_uv, "Head", at(on_shell(direction), (1.0, 1.0, 0.85)),
                   jitter=0.012, seed=100 + i)
+
+    # Short tufts sticking out all around, so the silhouette is jagged like the reference.
+    for i in range(16):
+        angle = 2 * math.pi * i / 16 + rng.uniform(-0.1, 0.1)
+        height = rng.uniform(-0.3, 0.7)
+        direction = Vector((math.sin(angle), math.cos(angle), height)).normalized()
+        if direction.y < -0.2 and direction.z < 0.6:
+            continue
+        if direction.z < -0.1 and direction.y < 0.3:
+            continue
+        base = on_shell(direction, 0.92)
+        tip = on_shell(direction, 1.18) + Vector((0, 0, rng.uniform(0.0, 0.06)))  # flick upward
+        spike(parts, "Hair", hair_uv, "Head", base, tip, rng.uniform(0.06, 0.08), jitter=0.01, seed=200 + i)
+    for x, lean in ((-0.06, -0.4), (0.02, 0.1), (0.1, 0.5)):
+        base = Vector((x, 0.0, 1.62))
+        spike(parts, "Hair", hair_uv, "Head", base, base + Vector((lean * 0.08, 0.02, 0.1)), 0.05, seed=300)
+
+    # Fringe: clumps falling over the forehead, stopping above the eyebrows.
+    for i, x in enumerate((-0.2, -0.1, 0.0, 0.1, 0.2)):
+        base = Vector((x, -0.2 + abs(x) * 0.3, 1.56))
+        tip = Vector((x * 1.15 + rng.uniform(-0.03, 0.03), -0.3 + abs(x) * 0.35, 1.44 + abs(x) * 0.2))
+        spike(parts, "Hair", hair_uv, "Head", base, tip, 0.06, jitter=0.006, seed=400 + i)
 
 
 def build_clothes(parts):
-    front_face = Quaternion((0, 0, 1), math.radians(22.5))  # put a flat face, not an edge, at the front
+    yellow = swatch("Yellow")
 
-    # T-shirt with short sleeves.
-    parts.add("Shirt", "Shirt", "Spine", cone(0.20, 0.175, 0.36, 8), at((0, 0, 0.80), (1, 0.75, 1), front_face))
-    parts.add("Shirt", "Shirt", "Spine", uv_sphere(0.17, 8, 6), at((0, 0, 0.95), (1.15, 0.8, 0.45)))
+    # T-shirt: torso from the hem up to the collar, then short sleeves.
+    torso = [(0, 0, 0.50), (0, 0, 0.62), (0, 0, 0.76), (0, 0, 0.85), (0, 0, 0.91), (0, 0, 0.94)]
+    jointed_tube(parts, "Shirt", shirt_uv, torso,
+                 [(0.21, 0.155), (0.2, 0.15), (0.2, 0.155), (0.205, 0.15), (0.15, 0.12), (0.085, 0.08)],
+                 [blend("Hips", "Spine", 0.4), blend("Spine", "Hips", 0.3), {"Spine": 1}, {"Spine": 1},
+                  {"Spine": 1}, blend("Spine", "Neck", 0.3)], segments=10)
     for suffix in ("L", "R"):
-        shoulder, elbow = Vector(BONES[f"UpperArm.{suffix}"][0]), Vector(BONES[f"UpperArm.{suffix}"][1])
-        limb(parts, "Shirt", "Shirt", f"UpperArm.{suffix}", shoulder - (elbow - shoulder) * 0.15,
-             shoulder + (elbow - shoulder) * 0.55, 0.08, 0.072, 8)
-
-    # Toucan print on the chest.
-    parts.add("Shirt", "ToucanBlack", "Spine", uv_sphere(0.05, 8, 6), at((0.02, -0.132, 0.80), (0.75, 0.15, 1.2)))
-    parts.add("Shirt", "Teeth", "Spine", uv_sphere(0.025, 8, 5), at((0.005, -0.139, 0.83), (1, 0.15, 1.1)))
-    beak = Quaternion((0, 1, 0), math.radians(-100))
-    parts.add("Shirt", "ToucanBeak", "Spine", cone(0.022, 0.004, 0.08, 6), at((-0.035, -0.138, 0.865), (1, 0.35, 1), beak))
-    parts.add("Shirt", "ToucanBlack", "Spine", cube(), at((0.045, -0.134, 0.73), (0.03, 0.01, 0.07)))
+        upper = f"UpperArm.{suffix}"
+        shoulder, elbow = bone_head(upper), bone_tail(upper)
+        sleeve = [shoulder - (elbow - shoulder) * 0.35, shoulder, lerp(shoulder, elbow, 0.5)]
+        jointed_tube(parts, "Shirt", yellow, sleeve, [0.075, 0.078, 0.07],
+                     [{"Spine": 1}, blend("Spine", upper, 0.6), {upper: 1}], segments=8)
 
     # Shorts: waist piece plus one tube per leg so the legs can swing freely.
-    parts.add("Shorts", "Shorts", "Hips", cone(0.20, 0.19, 0.16, 8), at((0, 0, 0.60), (1, 0.75, 1), front_face))
+    waist = [(0, 0, 0.44), (0, 0, 0.53), (0, 0, 0.60)]
+    jointed_tube(parts, "Shorts", shorts_uv, waist, [(0.19, 0.14), (0.195, 0.145), (0.195, 0.145)],
+                 [{"Hips": 1}, {"Hips": 1}, blend("Hips", "Spine", 0.3)], segments=10)
     for suffix in ("L", "R"):
-        hip = Vector(BONES[f"Thigh.{suffix}"][0])
-        limb(parts, "Shorts", "Shorts", f"Thigh.{suffix}", hip + Vector((0, 0, 0.04)), hip - Vector((0, 0, 0.14)),
-             0.098, 0.092, 8)
+        thigh = f"Thigh.{suffix}"
+        hip = bone_head(thigh)
+        leg = [hip + Vector((0, 0, 0.05)), hip - Vector((0, 0, 0.05)), hip - Vector((0, 0, 0.15))]
+        jointed_tube(parts, "Shorts", shorts_uv, leg, [0.095, 0.098, 0.096],
+                     [blend("Hips", thigh), {thigh: 1}, {thigh: 1}], segments=8)
 
-    # Flip-flops: sole plus a V-shaped strap.
+    # Flip-flops: white-topped blue sole plus a blue V-shaped strap.
     for side, suffix in ((1, "L"), (-1, "R")):
-        x = 0.10 * side
-        parts.add("Sandals", "Sandals", f"Foot.{suffix}", cube(), at((x, -0.04, 0.012), (0.10, 0.21, 0.022)))
+        x, foot = 0.09 * side, f"Foot.{suffix}"
+        parts.add("Sandals", cube(), sole_uv, foot, at((x, -0.045, 0.011), (0.1, 0.2, 0.022)))
+        toe = Vector((x, -0.11, 0.035))
         for strap_side in (1, -1):
-            tilt = Quaternion((0, 0, 1), math.radians(35 * strap_side))
-            parts.add("Sandals", "Sandals", f"Foot.{suffix}", cube(),
-                      at((x + 0.025 * strap_side, -0.07, 0.07), (0.012, 0.07, 0.012), tilt))
+            spike(parts, "Sandals", swatch("Blue"), foot, toe, Vector((x + 0.045 * strap_side, -0.02, 0.05)), 0.012, 4)
+        parts.add("Sandals", cube(), swatch("Blue"), foot, at(toe, (0.018, 0.018, 0.02)))
 
 
 # --- Armature -----------------------------------------------------------------------
@@ -373,7 +653,7 @@ def walk_pose(armature, phase):
         set_rotation(armature, f"LowerArm.{suffix}", (X, -15 - 12 * max(0.0, -math.sin(side_phase))))
         set_rotation(armature, f"Hand.{suffix}", (X, -5))
 
-    set_hips_offset(armature, (0, 0, 0.025 * math.cos(2 * phase)))  # lowest when the legs are apart
+    set_hips_offset(armature, (0, 0, 0.02 * math.cos(2 * phase)))  # lowest when the legs are apart
     set_rotation(armature, "Hips", (Z, 6 * swing))
     set_rotation(armature, "Spine", (X, 5), (Z, -9 * swing))
     set_rotation(armature, "Head", (X, -3), (Z, 4 * swing))
@@ -449,7 +729,7 @@ def add_reference_image():
     bpy.context.scene.collection.children.link(collection)
 
     image = bpy.data.images.load(REFERENCE_PATH)
-    image.filepath = bpy.path.relpath(REFERENCE_PATH, start=os.path.dirname(BLEND_PATH))
+    image.filepath = bpy.path.relpath(REFERENCE_PATH, start=CHARACTER_DIR)
     empty = bpy.data.objects.new("ReferenceSheet", None)
     empty.empty_display_type = "IMAGE"
     empty.data = image
@@ -464,6 +744,14 @@ def add_reference_image():
 # --- Main ---------------------------------------------------------------------------------
 
 
+def reset_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.fps = FPS
+    scene.unit_settings.system = "METRIC"
+    return scene
+
+
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if os.path.exists(BLEND_PATH) and "--force" not in args:
@@ -472,11 +760,12 @@ def main():
         sys.exit(1)
 
     reset_scene()
-    materials = make_materials()
+    texture = build_texture()
+    texture.filepath = bpy.path.relpath(TEXTURE_PATH, start=CHARACTER_DIR)
 
-    parts = Parts(materials)
+    parts = Parts(make_material(texture))
     build_body(parts)
-    build_face(parts)
+    build_head(parts)
     build_hair(parts)
     build_clothes(parts)
 
@@ -485,7 +774,7 @@ def main():
     build_animations(armature)
     add_reference_image()
 
-    os.makedirs(os.path.dirname(BLEND_PATH), exist_ok=True)
+    os.makedirs(CHARACTER_DIR, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_PATH, relative_remap=True)
     print(f"Saved {BLEND_PATH}")
 

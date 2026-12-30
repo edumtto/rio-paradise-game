@@ -12,7 +12,12 @@ let gltf: GLTF;
 beforeAll(async () => {
   const file = readFileSync(new URL("../../public/models/boy.glb", import.meta.url));
   const buffer = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
-  gltf = await new GLTFLoader().parseAsync(buffer, "");
+  // Node can't decode images, so textures load as empty placeholders.
+  const loader = new GLTFLoader().register(() => ({
+    name: "stub_textures",
+    loadTexture: () => Promise.resolve(new THREE.Texture()),
+  }));
+  gltf = await loader.parseAsync(buffer, "");
 });
 
 describe("boy.glb", () => {
@@ -40,6 +45,14 @@ describe("boy.glb", () => {
     expect(box.min.y).toBeCloseTo(0, 1);
     expect(box.max.y).toBeGreaterThan(1.6);
     expect(box.max.y).toBeLessThan(1.9);
+  });
+
+  it("embeds the painted texture used by its material", () => {
+    const meshes = gltf.scene.getObjectsByProperty("isMesh", true) as THREE.Mesh[];
+    const textured = meshes.filter((mesh) => (mesh.material as THREE.MeshStandardMaterial).map);
+
+    expect(gltf.parser.json.images).toHaveLength(1);
+    expect(textured.length).toBe(meshes.length);
   });
 
   it("animates the legs in the Walk clip", () => {

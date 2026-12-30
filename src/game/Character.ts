@@ -8,7 +8,7 @@ const HALF_SIZE = 0.5;
 /** The exported boy is ~1.75 units tall; this scales him to fit the world. */
 const MODEL_SCALE = 1.25;
 /** Distance one Walk cycle covers at normal speed (two steps), in world units. */
-const WALK_STRIDE = 1.25 * MODEL_SCALE;
+const WALK_STRIDE = 1.0 * MODEL_SCALE;
 /** Caps the walk playback rate so fast movement looks brisk rather than frantic. */
 const MAX_WALK_TIME_SCALE = 2.2;
 const TURN_SPEED = 12; // how quickly the model turns to face the movement direction
