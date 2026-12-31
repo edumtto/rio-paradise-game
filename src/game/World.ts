@@ -6,6 +6,7 @@ import { boxBlocks, fadeOccluders, type Occluder } from "./occlusion.ts";
 import { PalmTrees } from "./palmTree.ts";
 import { Sea } from "./Sea.ts";
 import { Umbrellas } from "./umbrella.ts";
+import { Kiosks } from "./kiosk.ts";
 import { createProceduralTexture } from "./textures.ts";
 import type { AABB } from "./collision.ts";
 import {
@@ -47,6 +48,7 @@ export class World {
   readonly palms: PalmTrees;
   readonly sea: Sea;
   readonly umbrellas: Umbrellas;
+  readonly kiosks: Kiosks;
   /** Buildings and palm crowns, which fade while they hide the character. */
   readonly #occluders: Occluder[] = [];
 
@@ -67,6 +69,8 @@ export class World {
     this.palms = new PalmTrees(scenario.palms, (x, z) => this.groundHeightAt(x, z));
     this.#occluders.push(...this.palms.occluders);
     this.umbrellas = new Umbrellas(scenario.umbrellas, (x, z) => this.groundHeightAt(x, z));
+    this.kiosks = new Kiosks(scenario.kiosks, (x, z) => this.groundHeightAt(x, z));
+    this.#occluders.push(...this.kiosks.occluders);
     this.group.add(this.#createBuildings(), this.#createBeachProps());
 
     this.sun = this.#createSun();
@@ -287,13 +291,6 @@ export class World {
     return mesh;
   }
 
-  #createBox(width: number, height: number, depth: number, color: number): THREE.Mesh {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), this.#material(color));
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    return mesh;
-  }
-
   #createBuildings(): THREE.Group {
     const group = new THREE.Group();
 
@@ -325,17 +322,7 @@ export class World {
 
     group.add(this.umbrellas.group);
 
-    for (const { x, z, roofColor } of this.scenario.kiosks) {
-      const ground = this.groundHeightAt(x, z);
-
-      const body = this.#createBox(2, 2.4, 2, COLORS.kiosk);
-      body.position.set(x, ground + 1.2, z);
-
-      const roof = this.#createBox(3, 0.3, 3, roofColor);
-      roof.position.set(x, ground + 2.55, z);
-
-      group.add(body, roof);
-    }
+    group.add(this.kiosks.group);
 
     return group;
   }

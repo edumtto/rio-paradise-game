@@ -35,6 +35,8 @@ Blender is expected at `/Applications/Blender.app`; set `BLENDER=/path/to/blende
   (`sway`/`swayPhase` attributes, driven by `PalmTrees.update`)
 - `src/game/umbrella.ts` — beach umbrellas: sagging canopy, printed designs (`createCanopyPixels`
   in `proceduralTextures.ts`), flaps fluttering in the wind (`Umbrellas.update`)
+- `src/game/kiosk.ts` — sidewalk kiosks: round striped counter, menu-board band, square roof
+  with a lantern; roofs fade like buildings when they hide the character
 - `src/game/wind.ts` — wind direction shared by palms and umbrellas
 - `src/game/collision.ts` — `AABB` type and overlap helpers
 - `src/game/Character.ts` — player movement (Shift to run), collision, facing and Walk/Run/Idle animation.

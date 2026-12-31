@@ -94,12 +94,11 @@ export const COLORS = {
   curbSeam: 0x6b6760,
   cobblestone: 0xc4bfb4,
   blockSidewalk: 0xd2cec6,
-  kiosk: 0xfafafa,
 } as const;
 
 const BUILDING_COLORS = [0xf2e6d0, 0xe8c9a0, 0xd9a38f, 0xc9d6df, 0xa8c3b0, 0xf0d78c, 0xe0e0e0, 0xb7a99a];
 const UMBRELLA_COLORS = [0xe94f37, 0xf6c445, 0x3a86ff, 0x2ec4b6, 0xff7eb6];
-const KIOSK_ROOF_COLORS = [0x2a9d8f, 0xe76f51];
+const KIOSK_ROOF_COLORS = [0x2f9e6a, 0x2a9d8f];
 
 const BLOCK_WIDTH = 20;
 const BLOCK_DEPTH = 16;
@@ -147,6 +146,8 @@ const VISUAL_HALF_WIDTH = HALF_WIDTH + 30;
 const PALM_SPACING = 8;
 const PALM_Z = SIDEWALK_MIN_Z - 2;
 const KIOSK_XS = [-36, -12, 12, 36];
+/** Width of a kiosk's round counter, glass top included (see kiosk.ts). */
+const KIOSK_FOOTPRINT = 2.9;
 const UMBRELLA_COUNT = 36;
 const UMBRELLA_MIN_DISTANCE = 3.5;
 
@@ -358,7 +359,8 @@ export function createScenario(seed = 2016): Scenario {
 
   const kiosks = KIOSK_XS.map((x, i) => ({
     x,
-    z: SIDEWALK_MIN_Z + 1.5,
+    // Back from the curb, so the kiosk's round pad stays on the sidewalk.
+    z: SIDEWALK_MIN_Z + 2.2,
     roofColor: KIOSK_ROOF_COLORS[i % KIOSK_ROOF_COLORS.length]!,
   }));
 
@@ -374,7 +376,7 @@ export function createScenario(seed = 2016): Scenario {
 
   const colliders = [
     ...buildings.map((b) => boxAround(b.x, b.z, b.width, b.depth)),
-    ...kiosks.map((k) => boxAround(k.x, k.z, 2, 2)),
+    ...kiosks.map((k) => boxAround(k.x, k.z, KIOSK_FOOTPRINT, KIOSK_FOOTPRINT)),
     ...palms.map((p) => boxAround(p.x, p.z, 0.6, 0.6)),
     ...umbrellas.map((u) => boxAround(u.x, u.z, 0.3, 0.3)),
   ];

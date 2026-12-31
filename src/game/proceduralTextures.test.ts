@@ -6,6 +6,8 @@ import {
   createCementPixels,
   createCobblestonePixels,
   createFrondPixels,
+  createKioskCounterPixels,
+  createKioskSignPixels,
   createSandPixels,
 } from "./proceduralTextures.ts";
 
@@ -191,5 +193,31 @@ describe("createCanopyPixels", () => {
 
     expect(share).toBeGreaterThan(0.02);
     expect(share).toBeLessThan(0.3);
+  });
+});
+
+describe("createKioskCounterPixels", () => {
+  const pixels = createKioskCounterPixels({ size: SIZE });
+
+  it("is mostly white, with wooden stripes running around it", () => {
+    let white = 0;
+    for (let y = 0; y < SIZE; y++) if (brightness(pixels, 0, y) > 200) white++;
+    expect(white / SIZE).toBeGreaterThan(0.5);
+    expect(white / SIZE).toBeLessThan(0.85);
+
+    // Stripes run around (along U): any row is the same shade all the way across.
+    for (let y = 0; y < SIZE; y += 7) expect(Math.abs(brightness(pixels, 3, y) - brightness(pixels, 40, y))).toBeLessThan(40);
+  });
+});
+
+describe("createKioskSignPixels", () => {
+  const pixels = createKioskSignPixels({ size: SIZE });
+
+  it("frames a row of brightly colored menu boards", () => {
+    // The top and bottom edges are the dark frame.
+    expect(brightness(pixels, 20, 1)).toBeLessThan(60);
+    expect(brightness(pixels, 20, SIZE - 2)).toBeLessThan(60);
+    // Boards differ in color around the band.
+    expect(columnDifference(pixels, 5, 5 + Math.round(SIZE / 6))).toBeGreaterThan(20);
   });
 });

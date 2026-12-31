@@ -1,0 +1,86 @@
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import { fadeOccluders } from "./occlusion.ts";
+import { createKioskParts, EAVE_HEIGHT, KIOSK_RADIUS, Kiosks, ROOF_HALF_WIDTH } from "./kiosk.ts";
+import { createScenario } from "./scenario.ts";
+
+function bounds(geometry: THREE.BufferGeometry): THREE.Box3 {
+  geometry.computeBoundingBox();
+  return geometry.boundingBox!;
+}
+
+describe("createKioskParts", () => {
+  const parts = createKioskParts();
+
+  it("stands a round counter on the ground", () => {
+    const counter = bounds(parts.counter);
+
+    expect(counter.min.y).toBeGreaterThanOrEqual(0);
+    expect(counter.max.y).toBeCloseTo(1.04, 2);
+    expect(counter.max.x).toBeCloseTo(KIOSK_RADIUS, 2);
+    expect(counter.max.z).toBeCloseTo(KIOSK_RADIUS, 2);
+  });
+
+  it("covers it with a wide square roof, peaking in a raised lantern", () => {
+    const roof = bounds(parts.roof);
+    const lantern = bounds(parts.lantern);
+
+    // Square: corners reach the full half width along both X and Z.
+    expect(roof.max.x).toBeCloseTo(ROOF_HALF_WIDTH, 2);
+    expect(roof.max.z).toBeCloseTo(ROOF_HALF_WIDTH, 2);
+    expect(roof.min.x).toBeCloseTo(-ROOF_HALF_WIDTH, 2);
+    expect(roof.min.y).toBeCloseTo(EAVE_HEIGHT, 2);
+    expect(ROOF_HALF_WIDTH).toBeGreaterThan(KIOSK_RADIUS * 1.5);
+    expect(lantern.min.y).toBeGreaterThan(roof.max.y);
+  });
+
+  it("holds the sign band and roof above head height", () => {
+    expect(bounds(parts.sign).min.y).toBeGreaterThan(2);
+    expect(bounds(parts.trim).min.y).toBeGreaterThan(2.5);
+  });
+});
+
+describe("Kiosks", () => {
+  const scenario = createScenario();
+
+  it("stands every kiosk at its spot on the sidewalk, inside its collider", () => {
+    const kiosks = new Kiosks(scenario.kiosks, () => 0.15);
+
+    scenario.kiosks.forEach(({ x, z }, i) => {
+      const root = kiosks.group.children[i]!;
+      expect(root.position.toArray()).toEqual([x, 0.15, z]);
+
+      // The counter fits inside the scenario's collider for it.
+      const collider = scenario.colliders.find((c) => c.minX < x && c.maxX > x && c.minZ < z && c.maxZ > z)!;
+      expect(collider.maxX - x).toBeGreaterThanOrEqual(KIOSK_RADIUS);
+      expect(z - collider.minZ).toBeGreaterThanOrEqual(KIOSK_RADIUS);
+    });
+  });
+
+  it("colors each roof's trim with its spec's color", () => {
+    const kiosks = new Kiosks(scenario.kiosks, () => 0);
+
+    scenario.kiosks.forEach(({ roofColor }, i) => {
+      const colors = kiosks.group.children[i]!.children.map(
+        (mesh) => ((mesh as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHex()
+      );
+      expect(colors).toContain(roofColor);
+    });
+  });
+
+  it("fades a roof that hides the character beneath it, and brings it back", () => {
+    const [spec] = scenario.kiosks;
+    const kiosks = new Kiosks([spec!], () => 0);
+    const opacities = () => kiosks.occluders[0]!.materials.map((m) => m.opacity);
+    // On the far side from the camera (which follows from +Z, as in Game.ts), under the eave.
+    const under = new THREE.Vector3(spec!.x, 1, spec!.z - 1.8);
+    const above = under.clone().add(new THREE.Vector3(0, 9, 7.5));
+
+    for (let i = 0; i < 60; i++) fadeOccluders(kiosks.occluders, above, under, 1 / 60);
+    expect(Math.max(...opacities())).toBeLessThan(0.5);
+
+    const clear = new THREE.Vector3(spec!.x + 20, 1, spec!.z + 10);
+    for (let i = 0; i < 60; i++) fadeOccluders(kiosks.occluders, clear.clone().setY(10), clear, 1 / 60);
+    expect(Math.min(...opacities())).toBe(1);
+  });
+});

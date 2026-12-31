@@ -439,3 +439,113 @@ export function createCanopyPixels({ size = 256, design, panels = 8, seed = 17 }
 
   return pixels;
 }
+
+export interface KioskTextureOptions {
+  size?: number;
+  seed?: number;
+}
+
+const KIOSK_WHITE: RGB = [242, 240, 234];
+const KIOSK_WOOD: RGB = [128, 86, 54];
+const KIOSK_WOOD_LIGHT: RGB = [160, 112, 72];
+/** Wooden stripes up the kiosk's counter. */
+const KIOSK_STRIPES = 7;
+
+/**
+ * A kiosk's round counter, unrolled: U runs around it and V up it. White bands
+ * with thin wooden stripes between them, like the kiosks along Copacabana.
+ */
+export function createKioskCounterPixels({ size = 128, seed = 19 }: KioskTextureOptions = {}): Uint8Array {
+  const random = createRandom(seed);
+  const grain = { cells: 16, grid: Array.from({ length: 256 }, random) };
+  const pixels = new Uint8Array(size * size * 4);
+
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const u = (px + 0.5) / size;
+      const v = (py + 0.5) / size;
+      const band = (v * KIOSK_STRIPES) % 1;
+      let color = KIOSK_WHITE;
+      if (band > 0.72) {
+        // Wood grain runs around the counter.
+        color = mix(KIOSK_WOOD, KIOSK_WOOD_LIGHT, valueNoise(grain.grid, grain.cells, u * 4 % 1, v));
+      }
+      // A slight shadow under each wooden stripe.
+      const shade = band > 0.66 && band <= 0.72 ? 0.85 : 1;
+      const noise = 1 + (random() - 0.5) * 0.05;
+
+      const offset = (py * size + px) * 4;
+      for (let i = 0; i < 3; i++) pixels[offset + i] = Math.min(255, Math.max(0, color[i]! * shade * noise));
+      pixels[offset + 3] = 255;
+    }
+  }
+
+  return pixels;
+}
+
+const SIGN_PANELS = 6;
+const SIGN_FRAME: RGB = [40, 40, 44];
+const SIGN_BACKGROUNDS: readonly RGB[] = [
+  [236, 120, 40],
+  [250, 248, 240],
+  [40, 110, 190],
+  [60, 150, 80],
+  [220, 60, 50],
+  [250, 205, 60],
+];
+const SIGN_PLATE: RGB = [252, 252, 250];
+const SIGN_FOOD: readonly RGB[] = [
+  [214, 140, 60],
+  [190, 70, 50],
+  [110, 160, 60],
+  [240, 200, 110],
+];
+
+/**
+ * The band of menu boards around a kiosk under its roof, unrolled (U around):
+ * framed panels in bright colors, each with a plate of food on it. No words
+ * or brands, just the impression of a menu from a distance.
+ */
+export function createKioskSignPixels({ size = 256, seed = 23 }: KioskTextureOptions = {}): Uint8Array {
+  const random = createRandom(seed);
+  const panels = Array.from({ length: SIGN_PANELS }, (_, i) => ({
+    background: SIGN_BACKGROUNDS[i % SIGN_BACKGROUNDS.length]!,
+    plateX: 0.3 + random() * 0.4,
+    food: Array.from({ length: 5 }, () => ({
+      x: (random() - 0.5) * 0.5,
+      y: (random() - 0.5) * 0.5,
+      r: 0.12 + random() * 0.1,
+      color: SIGN_FOOD[Math.floor(random() * SIGN_FOOD.length)]!,
+    })),
+  }));
+  const pixels = new Uint8Array(size * size * 4);
+
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const u = (px + 0.5) / size;
+      const v = (py + 0.5) / size;
+      const index = Math.floor(u * SIGN_PANELS);
+      const panel = panels[index]!;
+      const across = u * SIGN_PANELS - index;
+      let color = panel.background;
+
+      // A plate in the panel; panels are wider than tall, so stretch U to keep it round.
+      const dx = ((across - panel.plateX) * 3.2) / 1.4;
+      const dy = (v - 0.5) / 0.7;
+      const plate = Math.hypot(dx, dy);
+      if (plate < 0.42) color = SIGN_PLATE;
+      for (const food of panel.food) {
+        if (plate < 0.34 && Math.hypot(dx / 0.42 - food.x, dy / 0.42 - food.y) < food.r * 1.8) color = food.color;
+      }
+      // Dark frames between and around the panels.
+      if (across < 0.025 || across > 0.975 || v < 0.08 || v > 0.92) color = SIGN_FRAME;
+
+      const noise = 1 + (random() - 0.5) * 0.06;
+      const offset = (py * size + px) * 4;
+      for (let i = 0; i < 3; i++) pixels[offset + i] = Math.min(255, Math.max(0, color[i]! * noise));
+      pixels[offset + 3] = 255;
+    }
+  }
+
+  return pixels;
+}
