@@ -33,6 +33,9 @@ Blender is expected at `/Applications/Blender.app`; set `BLENDER=/path/to/blende
 - `src/game/Splashes.ts` — droplets and foam rings at the character's footfalls in the water
 - `src/game/palmTree.ts` — procedural coconut palms; fronds sway in the wind in their shader
   (`sway`/`swayPhase` attributes, driven by `PalmTrees.update`)
+- `src/game/umbrella.ts` — beach umbrellas: sagging canopy, printed designs (`createCanopyPixels`
+  in `proceduralTextures.ts`), flaps fluttering in the wind (`Umbrellas.update`)
+- `src/game/wind.ts` — wind direction shared by palms and umbrellas
 - `src/game/collision.ts` — `AABB` type and overlap helpers
 - `src/game/Character.ts` — player movement (Shift to run), collision, facing and Walk/Run/Idle animation.
   `root` is the ground-level anchor; the loaded model (or a placeholder box) sits inside it.

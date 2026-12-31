@@ -5,6 +5,7 @@ import { sphereBlocks, type Occluder } from "./occlusion.ts";
 import { createRandom } from "./random.ts";
 import type { PalmSpec } from "./scenario.ts";
 import { createProceduralTexture } from "./textures.ts";
+import { WIND_DIRECTION } from "./wind.ts";
 
 // Procedural coconut palms, like the ones along Copacabana: a tall, slender,
 // slightly leaning trunk under a dense crown of arching fronds whose leaflets
@@ -28,8 +29,6 @@ const BARK_TILE_LENGTH = 1;
 const FROND_SEGMENTS = 12;
 /** How much dry fronds give in the wind compared with living ones. */
 const DEAD_FROND_FLEX = 0.4;
-/** Direction the wind blows toward, in world space: in off the sea, a little along the beach. */
-const WIND_DIRECTION = new THREE.Vector3(0.35, 0, 1).normalize();
 const COCONUT_COLOR = 0x6b5a2a;
 
 /** One frond: where it points, how long it is and how it bends and hangs. */
@@ -304,6 +303,7 @@ uniform vec3 uWindDirection;
 
 const WIND_VERTEX = /* glsl */ `
 vec3 palmOrigin = modelMatrix[3].xyz;
+// Out of step with neighbors, by where it stands (see wind.ts).
 float palmPhase = palmOrigin.x * 0.37 + palmOrigin.z * 0.21;
 float gust = 0.6 + 0.4 * sin(uWindTime * 0.31 + palmPhase * 0.5);
 float swing = 0.7 * sin(uWindTime * 1.1 + palmPhase + swayPhase) + 0.3 * sin(uWindTime * 2.3 + swayPhase * 1.9);

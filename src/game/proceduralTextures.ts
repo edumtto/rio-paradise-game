@@ -330,3 +330,112 @@ export function createSandPixels({ size = 256, seed = 13 }: SandOptions = {}): U
 
   return pixels;
 }
+
+export type RGBColor = RGB;
+
+/**
+ * Patterns seen on the umbrellas at Copacabana and Ipanema: concentric stripes,
+ * alternating panels, or a print scattered over a plain fabric.
+ */
+export interface CanopyDesign {
+  /**
+   * rings: concentric stripes cycling through `colors` from the top down.
+   * panels: wedges cycling through `colors` around the canopy.
+   * stars: white-ish stars (`colors[1]`) printed on `colors[0]`.
+   * dots: dots in `colors[1..]` printed on `colors[0]`.
+   */
+  pattern: "rings" | "panels" | "stars" | "dots";
+  colors: readonly RGB[];
+}
+
+export interface CanopyOptions {
+  size?: number;
+  design: CanopyDesign;
+  /** Fabric panels sewn together around the canopy (the ribs sit on their seams). */
+  panels?: number;
+  seed?: number;
+}
+
+/** Where the canopy's top ends and its hanging edge begins, as a share of V. */
+export const CANOPY_HEM_V = 0.9;
+const CANOPY_RINGS = 8;
+const CANOPY_BINDING: RGB = [248, 246, 240];
+/** Rows of printed motifs from the top to the hem, and motifs around the widest row. */
+const PRINT_ROWS = 7;
+const PRINT_AROUND = 34;
+
+/** Signed size of a five-point star at angle `angle` from its center, from 0.45 (notch) to 1 (point). */
+function starRadius(angle: number): number {
+  const point = Math.cos(5 * angle);
+  return 0.45 + 0.55 * Math.pow(Math.max(0, point), 2.5);
+}
+
+/**
+ * Umbrella fabric, unrolled: U runs once around the canopy and V from its top
+ * (0) to the bottom of the flaps hanging from its rim (1). Seams run down
+ * between panels, a hem is sewn at `CANOPY_HEM_V` and a light binding along the
+ * flaps' bottom edge; a fine weave and faint fading cover it all.
+ */
+export function createCanopyPixels({ size = 256, design, panels = 8, seed = 17 }: CanopyOptions): Uint8Array {
+  const random = createRandom(seed);
+  const fading = { cells: 4, grid: Array.from({ length: 16 }, random) };
+  // Per print motif: color and a little jitter, looked up by its row and place in the row.
+  const motifs = Array.from({ length: PRINT_ROWS * PRINT_AROUND }, () => ({
+    color: 1 + Math.floor(random() * Math.max(1, design.colors.length - 1)),
+    dx: (random() - 0.5) * 0.3,
+    dy: (random() - 0.5) * 0.3,
+    turn: random() * Math.PI,
+  }));
+  const color = (i: number) => design.colors[i % design.colors.length]!;
+  const pixels = new Uint8Array(size * size * 4);
+
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const u = (px + 0.5) / size;
+      const v = (py + 0.5) / size;
+      let fabric = color(0);
+
+      if (design.pattern === "rings") {
+        fabric = color(Math.floor((Math.min(v, CANOPY_HEM_V - 0.001) / CANOPY_HEM_V) * CANOPY_RINGS));
+        if (v >= CANOPY_HEM_V) fabric = color(0);
+      } else if (design.pattern === "panels") {
+        fabric = color(Math.floor(u * panels));
+      } else {
+        // Motifs sit in rows across the canopy, fewer near the top where it's narrow.
+        const row = Math.min(PRINT_ROWS - 1, Math.floor((v / CANOPY_HEM_V) * PRINT_ROWS));
+        const rowV = ((row + 0.5) / PRINT_ROWS) * CANOPY_HEM_V;
+        const around = Math.max(3, Math.round(PRINT_AROUND * (rowV / CANOPY_HEM_V)));
+        const slot = Math.floor(u * around + (row % 2) * 0.5) % around;
+        const motif = motifs[row * PRINT_AROUND + slot]!;
+        // Distance from the motif's center, in fabric units, so motifs keep their shape.
+        const centerU = (slot + 0.5 - (row % 2) * 0.5 + motif.dx) / around;
+        const du = (((u - centerU + 1.5) % 1) - 0.5) * around;
+        const dv = ((v - rowV) / CANOPY_HEM_V) * PRINT_ROWS - motif.dy;
+        const distance = Math.hypot(du, dv);
+        const inside =
+          design.pattern === "stars"
+            ? distance < 0.42 * starRadius(Math.atan2(dv, du) + motif.turn)
+            : distance < 0.3;
+        if (inside && v < CANOPY_HEM_V - 0.01) fabric = design.pattern === "stars" ? color(1) : color(motif.color);
+      }
+
+      // A light binding sewn along the bottom edge of the flaps.
+      if (v > 0.985) fabric = mix(fabric, CANOPY_BINDING, 0.8);
+
+      let shade = 1;
+      // Seams down between the panels, and the hem.
+      const toSeam = Math.abs((u * panels) % 1 - 0.5);
+      if (toSeam > 0.485) shade *= 0.82;
+      if (Math.abs(v - CANOPY_HEM_V) < 0.008) shade *= 0.78;
+      // Weave, grain and the sun's uneven fading.
+      shade *= (px + py) % 2 === 0 ? 1.02 : 0.98;
+      shade *= 0.96 + 0.06 * valueNoise(fading.grid, fading.cells, u, v) + (random() - 0.5) * 0.04;
+
+      const offset = (py * size + px) * 4;
+      for (let i = 0; i < 3; i++) pixels[offset + i] = Math.min(255, Math.max(0, fabric[i]! * shade));
+      pixels[offset + 3] = 255;
+    }
+  }
+
+  return pixels;
+}

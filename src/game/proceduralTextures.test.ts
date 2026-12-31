@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   createBarkPixels,
+  createCanopyPixels,
+  CANOPY_HEM_V,
   createCementPixels,
   createCobblestonePixels,
   createFrondPixels,
@@ -146,5 +148,48 @@ describe("createSandPixels", () => {
   it("tiles seamlessly both ways", () => {
     expect(columnDifference(pixels, SIZE - 1, 0)).toBeLessThan(columnDifference(pixels, 0, 1) * 2 + 5);
     expect(rowDifference(pixels, SIZE - 1, 0)).toBeLessThan(rowDifference(pixels, 0, 1) * 2 + 5);
+  });
+});
+
+describe("createCanopyPixels", () => {
+  const BLUE = [40, 90, 220] as const;
+  const WHITE = [245, 245, 240] as const;
+  const blueness = (pixels: Uint8Array, x: number, y: number) => {
+    const offset = (y * SIZE + x) * 4;
+    return pixels[offset + 2]! - pixels[offset]!;
+  };
+
+  it("fills an opaque RGBA square, the same for the same design", () => {
+    const pixels = createCanopyPixels({ size: SIZE, design: { pattern: "rings", colors: [BLUE, WHITE] } });
+
+    expect(pixels.length).toBe(SIZE * SIZE * 4);
+    for (let i = 3; i < pixels.length; i += 4) expect(pixels[i]).toBe(255);
+    expect(createCanopyPixels({ size: SIZE, design: { pattern: "rings", colors: [BLUE, WHITE] } })).toEqual(pixels);
+  });
+
+  it("stripes rings from the top down, and panels around", () => {
+    const rings = createCanopyPixels({ size: SIZE, design: { pattern: "rings", colors: [BLUE, WHITE] } });
+    const panels = createCanopyPixels({ size: SIZE, design: { pattern: "panels", colors: [BLUE, WHITE] } });
+    const ring = Math.round((SIZE * CANOPY_HEM_V) / 8);
+
+    // Down a column, rings alternate; across a row, they don't change.
+    expect(blueness(rings, 20, ring / 2)).toBeGreaterThan(100);
+    expect(blueness(rings, 20, ring + ring / 2)).toBeLessThan(20);
+    expect(Math.abs(blueness(rings, 3, ring / 2) - blueness(rings, 40, ring / 2))).toBeLessThan(20);
+
+    // Around a row, panels alternate.
+    const panel = SIZE / 8;
+    expect(blueness(panels, panel / 2, 30)).toBeGreaterThan(100);
+    expect(blueness(panels, panel + panel / 2, 30)).toBeLessThan(20);
+  });
+
+  it("scatters a print over plain fabric", () => {
+    const stars = createCanopyPixels({ size: 128, design: { pattern: "stars", colors: [BLUE, WHITE] } });
+    let white = 0;
+    for (let i = 0; i < stars.length; i += 4) if (stars[i]! > 200 && stars[i + 2]! > 200) white++;
+    const share = white / (128 * 128);
+
+    expect(share).toBeGreaterThan(0.02);
+    expect(share).toBeLessThan(0.3);
   });
 });

@@ -159,11 +159,13 @@ describe("World", () => {
 
   it("stands the umbrellas on the sloping sand", () => {
     const world = new World(new THREE.Scene());
-    const meshes = world.group.getObjectsByProperty("type", "Mesh") as THREE.Mesh[];
+    const roots = world.umbrellas.group.children;
+    expect(roots.length).toBe(world.scenario.umbrellas.length);
 
-    for (const { x, z } of world.scenario.umbrellas) {
-      const pole = meshes.find((m) => m.position.x === x && m.position.z === z && m.geometry instanceof THREE.CylinderGeometry)!;
-      expect(pole.position.y).toBeCloseTo(world.groundHeightAt(x, z) + 1.1);
-    }
+    world.scenario.umbrellas.forEach(({ x, z }, i) => {
+      expect(roots[i]!.position.x).toBe(x);
+      expect(roots[i]!.position.z).toBe(z);
+      expect(roots[i]!.position.y).toBeCloseTo(world.groundHeightAt(x, z));
+    });
   });
 });

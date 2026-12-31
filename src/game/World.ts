@@ -5,6 +5,7 @@ import { createCementPixels, createCobblestonePixels, createSandPixels } from ".
 import { boxBlocks, fadeOccluders, type Occluder } from "./occlusion.ts";
 import { PalmTrees } from "./palmTree.ts";
 import { Sea } from "./Sea.ts";
+import { Umbrellas } from "./umbrella.ts";
 import { createProceduralTexture } from "./textures.ts";
 import type { AABB } from "./collision.ts";
 import {
@@ -45,6 +46,7 @@ export class World {
   readonly sun: THREE.DirectionalLight;
   readonly palms: PalmTrees;
   readonly sea: Sea;
+  readonly umbrellas: Umbrellas;
   /** Buildings and palm crowns, which fade while they hide the character. */
   readonly #occluders: Occluder[] = [];
 
@@ -64,6 +66,7 @@ export class World {
     this.setTexture("cement", createProceduralTexture(createCementPixels));
     this.palms = new PalmTrees(scenario.palms, (x, z) => this.groundHeightAt(x, z));
     this.#occluders.push(...this.palms.occluders);
+    this.umbrellas = new Umbrellas(scenario.umbrellas, (x, z) => this.groundHeightAt(x, z));
     this.group.add(this.#createBuildings(), this.#createBeachProps());
 
     this.sun = this.#createSun();
@@ -97,10 +100,11 @@ export class World {
     fadeOccluders(this.#occluders, eye, target, delta);
   }
 
-  /** Animates what moves on its own: the waves and the palm fronds in the wind. */
+  /** Animates what moves on its own: the waves, and the palms and umbrellas in the wind. */
   update(delta: number): void {
     this.sea.update(delta);
     this.palms.update(delta);
+    this.umbrellas.update(delta);
   }
 
   followTarget(position: THREE.Vector3): void {
@@ -319,18 +323,7 @@ export class World {
 
     group.add(this.palms.group);
 
-    for (const { x, z, color } of this.scenario.umbrellas) {
-      const ground = this.groundHeightAt(x, z);
-
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 4), this.#material(COLORS.kiosk));
-      pole.position.set(x, ground + 1.1, z);
-
-      const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.3, 0.6, 8), this.#material(color));
-      canopy.position.set(x, ground + 2.3, z);
-      canopy.castShadow = true;
-
-      group.add(pole, canopy);
-    }
+    group.add(this.umbrellas.group);
 
     for (const { x, z, roofColor } of this.scenario.kiosks) {
       const ground = this.groundHeightAt(x, z);
