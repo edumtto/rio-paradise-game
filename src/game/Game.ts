@@ -20,6 +20,7 @@ export class Game {
   readonly cameraOffset = new THREE.Vector3(0, 10, 7.5);
   /** Point on the character the camera aims at (roughly chest height). */
   readonly cameraLookHeight = 1.2;
+  readonly #lookTarget = new THREE.Vector3();
 
   constructor(container: HTMLElement) {
     this.clock = new THREE.Clock();
@@ -118,6 +119,8 @@ export class Game {
     );
     this.world.followTarget(this.character.root.position);
     this.#updateCamera();
+    this.#lookTarget.copy(this.character.root.position).setY(this.character.root.position.y + this.cameraLookHeight);
+    this.world.fadeOccluders(this.camera.position, this.#lookTarget, delta);
 
     this.renderer.render(this.scene, this.camera);
   }

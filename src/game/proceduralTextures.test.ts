@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createCementPixels, createCobblestonePixels } from "./proceduralTextures.ts";
+import {
+  createBarkPixels,
+  createCementPixels,
+  createCobblestonePixels,
+  createFrondPixels,
+} from "./proceduralTextures.ts";
 
 const SIZE = 64;
 
@@ -76,5 +81,52 @@ describe("createCementPixels", () => {
 
   it("draws a darker joint along the left edge", () => {
     expect(columnDifference(pixels, 0, SIZE / 2)).toBeGreaterThan(30);
+  });
+});
+
+describe("createBarkPixels", () => {
+  const pixels = createBarkPixels({ size: SIZE });
+
+  it("is opaque and tiles seamlessly both ways", () => {
+    for (let i = 3; i < pixels.length; i += 4) expect(pixels[i]).toBe(255);
+    expect(columnDifference(pixels, SIZE - 1, 0)).toBeLessThan(columnDifference(pixels, 0, 1) * 2 + 5);
+    expect(rowDifference(pixels, SIZE - 1, 0)).toBeLessThan(rowDifference(pixels, 0, 1) * 2 + 15);
+  });
+
+  it("darkens a scar at the base of each ring", () => {
+    const rowBrightness = (y: number) =>
+      Array.from({ length: SIZE }, (_, x) => brightness(pixels, x, y)).reduce((a, b) => a + b) / SIZE;
+    const ring = SIZE / 4;
+
+    expect(rowBrightness(1)).toBeLessThan(rowBrightness(ring / 2) - 15);
+  });
+});
+
+describe("createFrondPixels", () => {
+  const pixels = createFrondPixels({ size: SIZE * 2 });
+  const size = SIZE * 2;
+  const alpha = (x: number, y: number) => pixels[(y * size + x) * 4 + 3];
+
+  it("has an opaque stem down the middle", () => {
+    for (let y = 0; y < size * 0.9; y += 8) expect(alpha(size / 2, y)).toBe(255);
+  });
+
+  it("cuts leaflets out of a transparent background, short at both ends", () => {
+    let opaque = 0;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] === 255) opaque++;
+    const coverage = opaque / (size * size);
+
+    expect(coverage).toBeGreaterThan(0.15);
+    expect(coverage).toBeLessThan(0.7);
+    expect(alpha(2, 2)).toBe(0);
+    expect(alpha(size - 3, size - 3)).toBe(0);
+  });
+
+  it("comes in a dry brown palette for dead fronds", () => {
+    const dry = createFrondPixels({ size, palette: "dry" });
+    const stem = (size / 2 + size * (size / 2)) * 4;
+
+    expect(dry[stem]!).toBeGreaterThan(dry[stem + 1]!); // red over green
+    expect(pixels[stem + 1]!).toBeGreaterThan(pixels[stem + 2]!); // green over blue
   });
 });

@@ -95,8 +95,6 @@ export const COLORS = {
   curbSeam: 0x6b6760,
   cobblestone: 0xc4bfb4,
   blockSidewalk: 0xd2cec6,
-  palmTrunk: 0x8a6440,
-  palmLeaves: 0x3f8f3a,
   kiosk: 0xfafafa,
 } as const;
 
@@ -352,7 +350,7 @@ export function createScenario(seed = 2016): Scenario {
 
   const palms: PalmSpec[] = [];
   for (let x = -HALF_WIDTH + 5; x <= HALF_WIDTH - 5; x += PALM_SPACING) {
-    palms.push({ x, z: PALM_Z, height: between(random, 3.5, 5) });
+    palms.push({ x, z: PALM_Z, height: between(random, 5.5, 7.5) });
   }
 
   const kiosks = KIOSK_XS.map((x, i) => ({

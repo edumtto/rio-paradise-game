@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createCementPixels, createCobblestonePixels } from "./proceduralTextures.ts";
+import { PalmTrees } from "./palmTree.ts";
+import { createProceduralTexture } from "./textures.ts";
 import type { AABB } from "./collision.ts";
 import {
   COLORS,
@@ -15,7 +17,6 @@ import {
 /** Offset of the sun from the point it lights, so shadows fall the same way everywhere. */
 const SUN_OFFSET = new THREE.Vector3(15, 30, 10);
 const SHADOW_EXTENT = 30;
-const PROCEDURAL_TEXTURE_SIZE = 256;
 
 /** The mosaic image only tiles left to right; the generated textures tile both ways. */
 const WRAP_Z: Record<SurfaceTexture["name"], THREE.Wrapping> = {
@@ -28,6 +29,7 @@ export class World {
   readonly group = new THREE.Group();
   readonly scenario: Scenario;
   readonly sun: THREE.DirectionalLight;
+  readonly palms: PalmTrees;
 
   // Many meshes share a color, so they share one material too.
   readonly #materials = new Map<number, THREE.MeshStandardMaterial>();
@@ -42,6 +44,7 @@ export class World {
     this.group.add(this.#createSurfaces(scenario.surfaces));
     this.setTexture("cobblestone", createProceduralTexture(createCobblestonePixels));
     this.setTexture("cement", createProceduralTexture(createCementPixels));
+    this.palms = new PalmTrees(scenario.palms, (x, z) => this.groundHeightAt(x, z));
     this.group.add(this.#createBuildings(), this.#createBeachProps());
 
     this.sun = this.#createSun();
@@ -70,6 +73,11 @@ export class World {
    * Keeps the sun's shadow camera centered on a point (usually the character),
    * so a small, sharp shadow map is enough for a large world.
    */
+  /** Fades whatever hides the character from the camera, like a palm crown. */
+  fadeOccluders(eye: THREE.Vector3, target: THREE.Vector3, delta: number): void {
+    this.palms.fadeOccluders(eye, target, delta);
+  }
+
   followTarget(position: THREE.Vector3): void {
     this.sun.position.copy(position).add(SUN_OFFSET);
     this.sun.target.position.copy(position);
@@ -208,21 +216,7 @@ export class World {
   #createBeachProps(): THREE.Group {
     const group = new THREE.Group();
 
-    for (const { x, z, height } of this.scenario.palms) {
-      const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.15, 0.3, height, 6),
-        this.#material(COLORS.palmTrunk)
-      );
-      trunk.position.set(x, height / 2, z);
-      trunk.castShadow = true;
-
-      const leaves = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), this.#material(COLORS.palmLeaves));
-      leaves.scale.set(1, 0.4, 1);
-      leaves.position.set(x, height, z);
-      leaves.castShadow = true;
-
-      group.add(trunk, leaves);
-    }
+    group.add(this.palms.group);
 
     for (const { x, z, color } of this.scenario.umbrellas) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 4), this.#material(COLORS.kiosk));
@@ -266,16 +260,6 @@ export class World {
 
     return sun;
   }
-}
-
-function createProceduralTexture(createPixels: (options: { size: number }) => Uint8Array): THREE.DataTexture {
-  const size = PROCEDURAL_TEXTURE_SIZE;
-  const texture = new THREE.DataTexture(createPixels({ size }), size, size);
-  // DataTexture defaults to nearest filtering without mipmaps, which shimmers at a distance.
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  return texture;
 }
 
 /** UVs from world X/Z, so the image keeps its size however large the surface is. */
