@@ -95,27 +95,43 @@ describe("createScenario", () => {
     expect(character.root.position.y).toBe(0);
   });
 
-  it("edges the raised sidewalk and median with curbs on both sides", () => {
+  it("edges every raised area with curbs, except where it runs out of the walkable area", () => {
+    const curbs = scenario.surfaces.filter((s) => s.color === COLORS.curb);
+    const curbAt = (x: number, z: number) =>
+      curbs.some(({ rect }) => x >= rect.minX && x <= rect.maxX && z >= rect.minZ && z <= rect.maxZ);
+
     for (const { rect } of scenario.platforms) {
-      for (const edgeZ of [rect.minZ, rect.maxZ]) {
-        const curb = scenario.surfaces.find(
-          (s) => s.color === COLORS.curb && s.rect.minZ <= edgeZ && s.rect.maxZ >= edgeZ
-        );
-        expect(curb).toBeDefined();
+      const centerX = (rect.minX + rect.maxX) / 2;
+      const centerZ = (rect.minZ + rect.maxZ) / 2;
+
+      expect(curbAt(centerX, rect.minZ)).toBe(true);
+      expect(curbAt(centerX, rect.maxZ)).toBe(true);
+      if (rect.minX >= scenario.bounds.minX) {
+        expect(curbAt(rect.minX, centerZ)).toBe(true);
+        expect(curbAt(rect.maxX, centerZ)).toBe(true);
       }
+      expect(curbAt(centerX, centerZ)).toBe(false);
     }
   });
 
-  it("draws a dark seam where each curb meets the paving it frames", () => {
+  it("draws a dark seam on the inner edge of every curb, on top of the raised ground", () => {
     const seams = scenario.surfaces.filter((s) => s.color === COLORS.curbSeam);
     const curbs = scenario.surfaces.filter((s) => s.color === COLORS.curb);
+    const touches = (a: AABB, b: AABB) => a.maxX >= b.minX && a.minX <= b.maxX && a.maxZ >= b.minZ && a.minZ <= b.maxZ;
 
     expect(seams.length).toBe(curbs.length);
-    for (const seam of seams) {
-      const z = (seam.rect.minZ + seam.rect.maxZ) / 2;
-      const onCurbEdge = curbs.some((c) => Math.abs(c.rect.minZ - z) < 1e-9 || Math.abs(c.rect.maxZ - z) < 1e-9);
-      expect(onCurbEdge).toBe(true);
-      expect(groundHeightAt(scenario.platforms, 0, z)).toBeGreaterThan(0);
+    for (const { rect } of seams) {
+      expect(curbs.some((curb) => touches(curb.rect, rect))).toBe(true);
+      const x = Math.max(rect.minX, scenario.bounds.minX + 1);
+      expect(groundHeightAt(scenario.platforms, x, (rect.minZ + rect.maxZ) / 2)).toBeGreaterThan(0);
     }
+  });
+
+  it("raises the city block sidewalks but not the streets between them", () => {
+    const block = scenario.platforms.find((p) => p.rect.minZ >= 0)!;
+    const sidewalk = { x: block.rect.minX + 0.5, z: block.rect.minZ + 0.5 };
+
+    expect(groundHeightAt(scenario.platforms, sidewalk.x, sidewalk.z)).toBeGreaterThan(0);
+    expect(groundHeightAt(scenario.platforms, block.rect.minX - 1, sidewalk.z)).toBe(0);
   });
 });

@@ -283,7 +283,13 @@ function setTileUVs(geometry: THREE.BufferGeometry, rect: AABB, texture: Surface
   const uv = geometry.getAttribute("uv");
 
   for (let i = 0; i < position.count; i++) {
-    uv.setXY(i, position.getX(i) / texture.tileWidth, (position.getZ(i) - rect.minZ) / texture.tileDepth);
+    const x = position.getX(i);
+    const z = position.getZ(i);
+    if (texture.widthAxis === "z") {
+      uv.setXY(i, z / texture.tileWidth, (x - rect.minX) / texture.tileDepth);
+    } else {
+      uv.setXY(i, x / texture.tileWidth, (z - rect.minZ) / texture.tileDepth);
+    }
   }
   uv.needsUpdate = true;
 }

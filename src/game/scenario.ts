@@ -11,12 +11,14 @@ import { createRandom } from "./random.ts";
 
 /**
  * Image tiled across a surface in world space. `color` is shown until it loads.
- * Tiles start at the surface's min Z edge.
+ * Tiles start at the surface's min edge across the image's width.
  */
 export interface SurfaceTexture {
   name: "beachSidewalk" | "cobblestone" | "cement";
   tileWidth: number;
   tileDepth: number;
+  /** World axis the image's width runs along on a flat surface (default "x"). */
+  widthAxis?: "x" | "z";
 }
 
 /** Flat ground patch drawn slightly above the base ground. */
@@ -92,7 +94,7 @@ export const COLORS = {
   curb: 0xbdb8ae,
   curbSeam: 0x6b6760,
   cobblestone: 0xc4bfb4,
-  blockSidewalk: 0xbdbab3,
+  blockSidewalk: 0xd2cec6,
   palmTrunk: 0x8a6440,
   palmLeaves: 0x3f8f3a,
   kiosk: 0xfafafa,
@@ -133,6 +135,8 @@ const SIDEWALK_TEXTURE_ASPECT = 1161 / 750;
 const COBBLESTONE_TILE: SurfaceTexture = { name: "cobblestone", tileWidth: 1.4, tileDepth: 1.4 };
 /** One repeat of the procedural cement texture: a 1 m curb stone, ending in a joint. */
 const CEMENT_TILE: SurfaceTexture = { name: "cement", tileWidth: 1, tileDepth: 1 };
+/** Cement on curbs running along Z, turned so the joints still cross the curb. */
+const CEMENT_TILE_ALONG_Z: SurfaceTexture = { ...CEMENT_TILE, widthAxis: "z" };
 const CITY_MIN_Z = 0;
 const CITY_MAX_Z = CITY_MIN_Z + BLOCK_ROWS * (BLOCK_DEPTH + STREET_WIDTH);
 
@@ -181,19 +185,9 @@ function createBeachSurfaces(): Surface[] {
       elevation: CURB_HEIGHT + 0.01,
       texture: COBBLESTONE_TILE,
     },
-    // Curb tops, matching the curb faces of the platforms below.
-    ...[SIDEWALK_MIN_Z, MOSAIC_MAX_Z, MEDIAN_MIN_Z, AVENUE_MIN_Z - CURB_WIDTH].map((minZ) => ({
-      rect: strip(minZ, minZ + CURB_WIDTH),
-      color: COLORS.curb,
-      elevation: CURB_HEIGHT + 0.01,
-      texture: CEMENT_TILE,
-    })),
-    // Dark seams where each curb meets the paving it frames.
-    ...[MOSAIC_MIN_Z, MOSAIC_MAX_Z, MEDIAN_MIN_Z + CURB_WIDTH, AVENUE_MIN_Z - CURB_WIDTH].map((z) => ({
-      rect: strip(z - CURB_SEAM_WIDTH / 2, z + CURB_SEAM_WIDTH / 2),
-      color: COLORS.curbSeam,
-      elevation: CURB_HEIGHT + 0.02,
-    })),
+    // The strips run past the fog, so only their long edges need curbs.
+    ...createCurbs(strip(SIDEWALK_MIN_Z, SIDEWALK_MAX_Z), false),
+    ...createCurbs(strip(MEDIAN_MIN_Z, AVENUE_MIN_Z), false),
     { rect: strip(BIKE_LANE_MIN_Z, MEDIAN_MIN_Z), color: COLORS.bikeLane, elevation: 0.01 },
   ];
 
@@ -220,11 +214,57 @@ function createBeachSurfaces(): Surface[] {
   return surfaces;
 }
 
-function createPlatforms(): Platform[] {
-  return [
-    { rect: strip(SIDEWALK_MIN_Z, SIDEWALK_MAX_Z), height: CURB_HEIGHT, color: COLORS.curb, texture: CEMENT_TILE },
-    { rect: strip(MEDIAN_MIN_Z, AVENUE_MIN_Z), height: CURB_HEIGHT, color: COLORS.curb, texture: CEMENT_TILE },
+/** Inside of a platform, within its curbs. */
+function insideCurbs(rect: AABB): AABB {
+  return {
+    minX: rect.minX + CURB_WIDTH,
+    maxX: rect.maxX - CURB_WIDTH,
+    minZ: rect.minZ + CURB_WIDTH,
+    maxZ: rect.maxZ - CURB_WIDTH,
+  };
+}
+
+/**
+ * Cement curb tops along the edges of a platform, matching its curb faces, and
+ * dark seams where they meet the paving inside. The Z edges always get curbs;
+ * the X edges only when `allSides` is set.
+ */
+function createCurbs(rect: AABB, allSides: boolean): Surface[] {
+  const elevation = CURB_HEIGHT + 0.01;
+  const inside = insideCurbs(rect);
+  const inner = allSides ? inside : { ...inside, minX: rect.minX, maxX: rect.maxX };
+  const half = CURB_SEAM_WIDTH / 2;
+
+  const curb = (area: AABB, texture: SurfaceTexture): Surface => ({ rect: area, color: COLORS.curb, elevation, texture });
+  const seam = (area: AABB): Surface => ({ rect: area, color: COLORS.curbSeam, elevation: elevation + 0.01 });
+
+  // Curbs along X span the full length; the ones along Z fit between them.
+  const surfaces = [
+    curb({ ...rect, maxZ: inner.minZ }, CEMENT_TILE),
+    curb({ ...rect, minZ: inner.maxZ }, CEMENT_TILE),
+    seam({ ...inner, minZ: inner.minZ - half, maxZ: inner.minZ + half }),
+    seam({ ...inner, minZ: inner.maxZ - half, maxZ: inner.maxZ + half }),
   ];
+
+  if (allSides) {
+    surfaces.push(
+      curb({ ...rect, minZ: inner.minZ, maxZ: inner.maxZ, maxX: inner.minX }, CEMENT_TILE_ALONG_Z),
+      curb({ ...rect, minZ: inner.minZ, maxZ: inner.maxZ, minX: inner.maxX }, CEMENT_TILE_ALONG_Z),
+      seam({ ...inner, minX: inner.minX - half, maxX: inner.minX + half }),
+      seam({ ...inner, minX: inner.maxX - half, maxX: inner.maxX + half })
+    );
+  }
+
+  return surfaces;
+}
+
+function createPlatforms(blocks: readonly AABB[]): Platform[] {
+  return [strip(SIDEWALK_MIN_Z, SIDEWALK_MAX_Z), strip(MEDIAN_MIN_Z, AVENUE_MIN_Z), ...blocks].map((rect) => ({
+    rect,
+    height: CURB_HEIGHT,
+    color: COLORS.curb,
+    texture: CEMENT_TILE,
+  }));
 }
 
 /** Height of the walkable ground at a point: the top of a platform, or 0. */
@@ -325,7 +365,10 @@ export function createScenario(seed = 2016): Scenario {
 
   const surfaces = [
     ...createBeachSurfaces(),
-    ...blocks.map((rect) => ({ rect, color: COLORS.blockSidewalk, elevation: 0.02 })),
+    ...blocks.flatMap((rect) => [
+      { rect: insideCurbs(rect), color: COLORS.blockSidewalk, elevation: CURB_HEIGHT + 0.01 },
+      ...createCurbs(rect, true),
+    ]),
   ];
 
   const colliders = [
@@ -344,7 +387,7 @@ export function createScenario(seed = 2016): Scenario {
     bounds: { minX: -HALF_WIDTH, maxX: HALF_WIDTH, minZ: SHORELINE_Z, maxZ: CITY_MAX_Z },
     spawn,
     surfaces,
-    platforms: createPlatforms(),
+    platforms: createPlatforms(blocks),
     roads: createRoads(),
     buildings,
     palms,

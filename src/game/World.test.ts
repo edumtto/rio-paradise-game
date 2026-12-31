@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { World } from "./World.ts";
+import { createScenario, type Surface } from "./scenario.ts";
 
 describe("World", () => {
   it("adds a mesh for every building in the scenario", () => {
@@ -93,5 +94,25 @@ describe("World", () => {
 
     expect(uv.getX(i)).toBeCloseTo(position.getX(i) / tile.tileWidth);
     expect(uv.getY(i)).toBeCloseTo(position.getY(i) / tile.tileDepth);
+  });
+
+  it("turns a texture to run along Z when asked, as on curbs crossing the street", () => {
+    const surface: Surface = {
+      rect: { minX: 2, maxX: 2.2, minZ: 0, maxZ: 4 },
+      color: 0x888888,
+      elevation: 0.2,
+      texture: { name: "cement", tileWidth: 1, tileDepth: 1, widthAxis: "z" },
+    };
+    const world = new World(new THREE.Scene(), { ...createScenario(), surfaces: [surface] });
+    const mesh = world.group
+      .getObjectsByProperty("type", "Mesh")
+      .find((m): m is THREE.Mesh => m instanceof THREE.Mesh && Math.abs(m.geometry.getAttribute("position").getY(0) - 0.2) < 1e-6)!;
+
+    const position = mesh.geometry.getAttribute("position");
+    const uv = mesh.geometry.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) {
+      expect(uv.getX(i)).toBeCloseTo(position.getZ(i));
+      expect(uv.getY(i)).toBeCloseTo(position.getX(i) - surface.rect.minX);
+    }
   });
 });
