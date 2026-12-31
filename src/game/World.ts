@@ -196,8 +196,9 @@ export class World {
     const group = new THREE.Group();
 
     for (const { x, z, width, depth, height, color } of this.scenario.buildings) {
+      // Buildings stand on the raised block around them.
       const mesh = this.#createBox(width, height, depth, color);
-      mesh.position.set(x, height / 2, z);
+      mesh.position.set(x, this.groundHeightAt(x, z) + height / 2, z);
       group.add(mesh);
     }
 

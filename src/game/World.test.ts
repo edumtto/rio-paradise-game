@@ -4,14 +4,16 @@ import { World } from "./World.ts";
 import { createScenario, type Surface } from "./scenario.ts";
 
 describe("World", () => {
-  it("adds a mesh for every building in the scenario", () => {
+  it("adds a mesh for every building in the scenario, standing on its raised block", () => {
     const world = new World(new THREE.Scene());
     const meshes = world.group.getObjectsByProperty("type", "Mesh");
 
     for (const { x, z, height } of world.scenario.buildings) {
+      const ground = world.groundHeightAt(x, z);
       const match = meshes.find(
-        (mesh) => mesh.position.x === x && mesh.position.z === z && mesh.position.y === height / 2
+        (mesh) => mesh.position.x === x && mesh.position.z === z && mesh.position.y === ground + height / 2
       );
+      expect(ground).toBeGreaterThan(0);
       expect(match).toBeDefined();
     }
   });

@@ -134,4 +134,15 @@ describe("createScenario", () => {
     expect(groundHeightAt(scenario.platforms, sidewalk.x, sidewalk.z)).toBeGreaterThan(0);
     expect(groundHeightAt(scenario.platforms, block.rect.minX - 1, sidewalk.z)).toBe(0);
   });
+
+  it("leaves a 3 m sidewalk between each block's curb and its buildings", () => {
+    for (const building of buildingBoxes) {
+      const block = scenario.platforms.find(({ rect }) => overlaps(rect, building))!.rect;
+
+      expect(building.minX - block.minX).toBeGreaterThanOrEqual(3);
+      expect(block.maxX - building.maxX).toBeGreaterThanOrEqual(3);
+      expect(building.minZ - block.minZ).toBeGreaterThanOrEqual(3);
+      expect(block.maxZ - building.maxZ).toBeGreaterThanOrEqual(3);
+    }
+  });
 });

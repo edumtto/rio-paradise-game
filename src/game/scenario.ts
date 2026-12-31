@@ -110,7 +110,7 @@ const STREET_WIDTH = 6;
 const BLOCK_COLUMNS = 4;
 const BLOCK_ROWS = 2;
 /** Strip of sidewalk around each block before the buildings start. */
-const BLOCK_INSET = 1.5;
+const BLOCK_INSET = 3;
 const LOTS_PER_BLOCK = { columns: 3, rows: 2 };
 const LOT_GAP = 0.6;
 
