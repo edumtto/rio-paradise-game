@@ -26,6 +26,10 @@ const BASE_FLARE = 0.08;
 const BARK_TILE_LENGTH = 1;
 
 const FROND_SEGMENTS = 12;
+/** How much dry fronds give in the wind compared with living ones. */
+const DEAD_FROND_FLEX = 0.4;
+/** Direction the wind blows toward, in world space: in off the sea, a little along the beach. */
+const WIND_DIRECTION = new THREE.Vector3(0.35, 0, 1).normalize();
 const COCONUT_COLOR = 0x6b5a2a;
 
 /** One frond: where it points, how long it is and how it bends and hangs. */
@@ -46,9 +50,13 @@ interface FrondShape {
 export interface PalmGeometry {
   /** Trunk and the leaf bases on top; UVs for the bark texture. */
   trunk: THREE.BufferGeometry;
-  /** Every living frond in one geometry; UVs for the frond texture. */
+  /**
+   * Every living frond in one geometry; UVs for the frond texture, plus `sway`
+   * (how far each vertex moves in the wind: 0 at the stem's base, 1 at the tip)
+   * and `swayPhase` (each frond's own timing).
+   */
   fronds: THREE.BufferGeometry;
-  /** Dry fronds hanging under the crown; UVs for the frond texture. */
+  /** Dry fronds hanging under the crown, stiffer in the wind; attributes as `fronds`. */
   deadFronds: THREE.BufferGeometry;
   coconuts: THREE.BufferGeometry;
 }
@@ -69,8 +77,8 @@ export function createPalmGeometry(seed: number): PalmGeometry {
 
   return {
     trunk: createTrunk(curve, top),
-    fronds: createFronds(living, top),
-    deadFronds: createFronds(dead, top),
+    fronds: createFronds(living, top, 1),
+    deadFronds: createFronds(dead, top, DEAD_FROND_FLEX),
     coconuts: createCoconuts(random, top),
   };
 }
@@ -185,9 +193,11 @@ function createTrunk(curve: THREE.Curve<THREE.Vector3>, top: THREE.Vector3): THR
  * hang down like a roof, bending under its own weight. The texture's leaflets
  * give it its outline.
  */
-function createFronds(shapes: readonly FrondShape[], top: THREE.Vector3): THREE.BufferGeometry {
+function createFronds(shapes: readonly FrondShape[], top: THREE.Vector3, flex: number): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
+  const sway: number[] = [];
+  const swayPhase: number[] = [];
   const indices: number[] = [];
   const up = new THREE.Vector3(0, 1, 0);
 
@@ -216,6 +226,9 @@ function createFronds(shapes: readonly FrondShape[], top: THREE.Vector3): THREE.
           .addScaledVector(normal, -Math.abs(edge) * fold * halfWidth);
         positions.push(point.x, point.y, point.z);
         uvs.push(u, s);
+        // Stiff near the trunk, bending more and more toward the tip.
+        sway.push(flex * s * s);
+        swayPhase.push(yaw * 1.7 + length);
       }
     }
 
@@ -230,6 +243,8 @@ function createFronds(shapes: readonly FrondShape[], top: THREE.Vector3): THREE.
   const fronds = new THREE.BufferGeometry();
   fronds.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   fronds.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  fronds.setAttribute("sway", new THREE.Float32BufferAttribute(sway, 1));
+  fronds.setAttribute("swayPhase", new THREE.Float32BufferAttribute(swayPhase, 1));
   fronds.setIndex(indices);
   fronds.computeVertexNormals();
   return fronds;
@@ -258,6 +273,46 @@ function createFrondMaterial(palette: "green" | "dry"): THREE.MeshStandardMateri
   });
 }
 
+/** Draws a frond's shadow with its leaflet cutouts, swaying along with it. */
+function createFrondDepthMaterial(frond: THREE.MeshStandardMaterial, windTime: { value: number }): THREE.MeshDepthMaterial {
+  const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: frond.map, alphaTest: 0.5 });
+  return addWind(material, windTime);
+}
+
+/**
+ * Bends a frond material's vertices in the wind, each by its `sway` attribute:
+ * slow gusts that come and go, a swing at each frond's own pace, and a quicker
+ * flutter on top. Palms sway out of step, by where they stand.
+ */
+function addWind<T extends THREE.Material>(material: T, windTime: { value: number }): T {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = windTime;
+    shader.uniforms.uWindDirection = { value: WIND_DIRECTION };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\n${WIND_HEADER}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${WIND_VERTEX}`);
+  };
+  return material;
+}
+
+const WIND_HEADER = /* glsl */ `
+attribute float sway;
+attribute float swayPhase;
+uniform float uWindTime;
+uniform vec3 uWindDirection;
+`;
+
+const WIND_VERTEX = /* glsl */ `
+vec3 palmOrigin = modelMatrix[3].xyz;
+float palmPhase = palmOrigin.x * 0.37 + palmOrigin.z * 0.21;
+float gust = 0.6 + 0.4 * sin(uWindTime * 0.31 + palmPhase * 0.5);
+float swing = 0.7 * sin(uWindTime * 1.1 + palmPhase + swayPhase) + 0.3 * sin(uWindTime * 2.3 + swayPhase * 1.9);
+float flutter = sin(uWindTime * 4.3 + swayPhase * 3.1 + palmPhase);
+// In world units, then into the palm's own (turned and scaled) space.
+vec3 windOffset = gust * (uWindDirection * (0.1 + 0.16 * swing) + vec3(0.0, 0.05 * flutter, 0.0));
+transformed += inverse(mat3(modelMatrix)) * windOffset * sway;
+`;
+
 /** Share of a crown's bounding radius that counts as blocking the view. */
 const OCCLUDING_RADIUS = 0.7;
 
@@ -270,6 +325,8 @@ export class PalmTrees {
   readonly group = new THREE.Group();
   /** One per palm: its crown, which fades while it hides the character. */
   readonly occluders: Occluder[] = [];
+  /** Seconds of wind so far, shared by every frond material's shader. */
+  readonly #windTime = { value: 0 };
 
   constructor(specs: readonly PalmSpec[], groundHeight: (x: number, z: number) => number) {
     const variants = Array.from({ length: VARIANT_COUNT }, (_, i) => createPalmGeometry(i + 1));
@@ -280,20 +337,26 @@ export class PalmTrees {
     const trunkMaterial = new THREE.MeshStandardMaterial({ map: bark });
     const frondMaterial = createFrondMaterial("green");
     const deadFrondMaterial = createFrondMaterial("dry");
+    const frondDepthMaterials = new Map<THREE.Material, THREE.MeshDepthMaterial>([
+      [frondMaterial, createFrondDepthMaterial(frondMaterial, this.#windTime)],
+      [deadFrondMaterial, createFrondDepthMaterial(deadFrondMaterial, this.#windTime)],
+    ]);
     const coconutMaterial = new THREE.MeshStandardMaterial({ color: COCONUT_COLOR });
 
     specs.forEach(({ x, z, height }, index) => {
       const { trunk, fronds, deadFronds, coconuts } = variants[index % VARIANT_COUNT]!;
-      const crownMaterials = [frondMaterial.clone(), deadFrondMaterial.clone()];
+      // Each palm's crown fades on its own, so it gets its own copies (clone drops onBeforeCompile).
+      const crownMaterials = [frondMaterial, deadFrondMaterial].map((m) => addWind(m.clone(), this.#windTime));
       const root = new THREE.Group();
 
-      for (const [geometry, material] of [
+      for (const [geometry, material, depthMaterial] of [
         [trunk, trunkMaterial],
-        [fronds, crownMaterials[0]!],
-        [deadFronds, crownMaterials[1]!],
+        [fronds, crownMaterials[0]!, frondDepthMaterials.get(frondMaterial)],
+        [deadFronds, crownMaterials[1]!, frondDepthMaterials.get(deadFrondMaterial)],
         [coconuts, coconutMaterial],
       ] as const) {
         const mesh = new THREE.Mesh(geometry, material);
+        if (depthMaterial) mesh.customDepthMaterial = depthMaterial;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         root.add(mesh);
@@ -313,5 +376,15 @@ export class PalmTrees {
         blocks: sphereBlocks(root.localToWorld(sphere.center.clone()), sphere.radius * root.scale.x * OCCLUDING_RADIUS),
       });
     });
+  }
+
+  /** Seconds of wind so far. */
+  get windTime(): number {
+    return this.#windTime.value;
+  }
+
+  /** Blows the wind on: the fronds' shaders sway them by this time. */
+  update(delta: number): void {
+    this.#windTime.value += delta;
   }
 }

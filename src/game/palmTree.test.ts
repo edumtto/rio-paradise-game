@@ -75,6 +75,33 @@ describe("createPalmGeometry", () => {
     }
   });
 
+  it("sways fronds in the wind from the tip, keeping each stem's base still", () => {
+    const uv = palm.fronds.getAttribute("uv");
+    const sway = palm.fronds.getAttribute("sway");
+    for (let i = 0; i < sway.count; i++) {
+      // uv.y runs from the base (0) to the tip (1) of each frond.
+      expect(sway.getX(i)).toBeCloseTo(uv.getY(i) ** 2);
+    }
+
+    const deadSway = palm.deadFronds.getAttribute("sway");
+    const maxDead = Math.max(...Array.from(deadSway.array));
+    expect(maxDead).toBeGreaterThan(0);
+    expect(maxDead).toBeLessThan(1);
+  });
+
+  it("gives each frond its own timing in the wind", () => {
+    const phase = palm.fronds.getAttribute("swayPhase");
+    const verticesPerFrond = 3 * 13;
+    const phases = new Set<number>();
+
+    for (let frond = 0; frond < phase.count / verticesPerFrond; frond++) {
+      const first = frond * verticesPerFrond;
+      for (let i = first; i < first + verticesPerFrond; i++) expect(phase.getX(i)).toBe(phase.getX(first));
+      phases.add(phase.getX(first));
+    }
+    expect(phases.size).toBe(phase.count / verticesPerFrond);
+  });
+
   it("hangs coconuts just under the crown", () => {
     const coconuts = bounds(palm.coconuts);
 
@@ -118,6 +145,19 @@ describe("PalmTrees", () => {
     expect(frondMaterial.alphaTest).toBeGreaterThan(0);
     expect(frondMaterial.side).toBe(THREE.DoubleSide);
     expect(meshes.every((mesh) => mesh.castShadow)).toBe(true);
+  });
+
+  it("bends the fronds in the wind, shadows included, as time passes", () => {
+    const palms = new PalmTrees(specs, () => 0);
+    const fronds = palms.group.children[0]!.children[1] as THREE.Mesh;
+
+    expect(fronds.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial);
+    expect(fronds.customDepthMaterial!.alphaTest).toBeGreaterThan(0);
+    expect((fronds.material as THREE.Material).onBeforeCompile.toString()).toContain("uWindTime");
+
+    palms.update(0.5);
+    palms.update(0.25);
+    expect(palms.windTime).toBe(0.75);
   });
 
   it("fades a crown between the camera and the character, and brings it back once clear", () => {

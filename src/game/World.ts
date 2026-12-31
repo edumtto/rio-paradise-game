@@ -97,9 +97,10 @@ export class World {
     fadeOccluders(this.#occluders, eye, target, delta);
   }
 
-  /** Animates what moves on its own, like the waves. */
+  /** Animates what moves on its own: the waves and the palm fronds in the wind. */
   update(delta: number): void {
     this.sea.update(delta);
+    this.palms.update(delta);
   }
 
   followTarget(position: THREE.Vector3): void {
