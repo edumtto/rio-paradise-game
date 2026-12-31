@@ -33,6 +33,14 @@ describe("Character", () => {
     expect(character.root.position.z).toBe(0);
   });
 
+  it("moves 7.5 units per second when running", () => {
+    const character = createCharacter();
+    character.update(0.5, { x: 0, z: -1 }, BOUNDS, [], () => 0, true);
+
+    expect(character.root.position.x).toBe(0);
+    expect(character.root.position.z).toBeCloseTo(-3.75);
+  });
+
   it("stays inside the world bounds", () => {
     const character = createCharacter();
     character.update(100, { x: 1, z: -1 }, BOUNDS);
@@ -104,6 +112,37 @@ describe("Character", () => {
 
     character.update(1 / 60, { x: 0, z: 0 }, BOUNDS);
     expect(character.currentAnimation).toBe("Idle");
+  });
+
+  it("plays Run while moving with running on, and Idle when it stops", () => {
+    const character = createCharacter();
+    const track = new THREE.NumberKeyframeTrack(".position[y]", [0, 1], [0, 0]);
+    character.setModel(new THREE.Group(), [
+      new THREE.AnimationClip("Walk", 1, [track]),
+      new THREE.AnimationClip("Run", 1, [track]),
+      new THREE.AnimationClip("Idle", 1, [track]),
+    ]);
+
+    character.update(1 / 60, { x: 1, z: 0 }, BOUNDS, [], () => 0, true);
+    expect(character.currentAnimation).toBe("Run");
+
+    character.update(1 / 60, { x: 1, z: 0 }, BOUNDS);
+    expect(character.currentAnimation).toBe("Walk");
+
+    character.update(1 / 60, { x: 0, z: 0 }, BOUNDS, [], () => 0, true);
+    expect(character.currentAnimation).toBe("Idle");
+  });
+
+  it("walks when running if the model has no Run clip", () => {
+    const character = createCharacter();
+    const track = new THREE.NumberKeyframeTrack(".position[y]", [0, 1], [0, 0]);
+    character.setModel(new THREE.Group(), [
+      new THREE.AnimationClip("Walk", 1, [track]),
+      new THREE.AnimationClip("Idle", 1, [track]),
+    ]);
+
+    character.update(1 / 60, { x: 1, z: 0 }, BOUNDS, [], () => 0, true);
+    expect(character.currentAnimation).toBe("Walk");
   });
 
   it("replaces the placeholder with the model and keeps its facing", () => {

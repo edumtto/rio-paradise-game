@@ -46,4 +46,20 @@ describe("InputController", () => {
 
     expect(input.getMoveVector()).toEqual({ x: 0, z: 0 });
   });
+
+  it("runs while either Shift key is held", () => {
+    const target = new EventTarget();
+    const input = new InputController(target);
+    expect(input.isRunning).toBe(false);
+
+    press(target, "ShiftLeft");
+    expect(input.isRunning).toBe(true);
+
+    press(target, "ShiftLeft", "keyup");
+    press(target, "ShiftRight");
+    expect(input.isRunning).toBe(true);
+
+    press(target, "ShiftRight", "keyup");
+    expect(input.isRunning).toBe(false);
+  });
 });

@@ -1,4 +1,4 @@
-type Action = "up" | "down" | "left" | "right";
+type Action = "up" | "down" | "left" | "right" | "run";
 
 /** Normalized movement direction on the XZ plane. */
 export interface MoveVector {
@@ -15,10 +15,18 @@ const KEY_TO_ACTION: Record<string, Action> = {
   ArrowLeft: "left",
   KeyD: "right",
   ArrowRight: "right",
+  ShiftLeft: "run",
+  ShiftRight: "run",
 };
 
 export class InputController {
-  readonly actions: Record<Action, boolean> = { up: false, down: false, left: false, right: false };
+  readonly actions: Record<Action, boolean> = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    run: false,
+  };
 
   // The event target is injectable so tests can drive input without a browser.
   constructor(target: EventTarget = window) {
@@ -29,6 +37,11 @@ export class InputController {
   #setAction(event: KeyboardEvent, value: boolean): void {
     const action = KEY_TO_ACTION[event.code];
     if (action) this.actions[action] = value;
+  }
+
+  /** Whether a Shift key is held to run. */
+  get isRunning(): boolean {
+    return this.actions.run;
   }
 
   /** Movement vector on the XZ plane, normalized. x: left/right, z: forward/back. */

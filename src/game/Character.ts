@@ -3,6 +3,7 @@ import { boxAround, overlaps, type AABB } from "./collision.ts";
 import type { MoveVector } from "./InputController.ts";
 
 const MOVE_SPEED = 4; // units per second
+const RUN_SPEED = 7.5;
 const HALF_SIZE = 0.5;
 
 /** The exported boy is ~1.75 units tall; this scales him to fit the world. */
@@ -11,10 +12,12 @@ const MODEL_SCALE = 1.25;
 const WALK_STRIDE = 1.0 * MODEL_SCALE;
 /** Caps the walk playback rate so fast movement looks brisk rather than frantic. */
 const MAX_WALK_TIME_SCALE = 2.2;
+/** Distance one Run cycle covers at normal speed (two strides), in world units. */
+const RUN_STRIDE = 3.0 * MODEL_SCALE;
 const TURN_SPEED = 12; // how quickly the model turns to face the movement direction
 const FADE_SECONDS = 0.15;
 
-type AnimationName = "Walk" | "Idle";
+type AnimationName = "Walk" | "Run" | "Idle";
 
 /** Height of the walkable ground at a point on the XZ plane. */
 export type GroundHeight = (x: number, z: number) => number;
@@ -45,7 +48,7 @@ export class Character {
     return this.#model.rotation.y;
   }
 
-  /** Replaces the placeholder with a loaded model and its "Walk"/"Idle" clips. */
+  /** Replaces the placeholder with a loaded model and its "Walk"/"Run"/"Idle" clips. */
   setModel(model: THREE.Object3D, clips: readonly THREE.AnimationClip[]): void {
     model.scale.setScalar(MODEL_SCALE);
     model.rotation.y = this.#model.rotation.y;
@@ -59,7 +62,7 @@ export class Character {
 
     this.#mixer = new THREE.AnimationMixer(model);
     this.#actions.clear();
-    for (const name of ["Walk", "Idle"] as const) {
+    for (const name of ["Walk", "Run", "Idle"] as const) {
       const clip = THREE.AnimationClip.findByName(clips as THREE.AnimationClip[], name);
       if (clip) this.#actions.set(name, this.#mixer.clipAction(clip));
     }
@@ -73,29 +76,33 @@ export class Character {
     moveVector: MoveVector,
     bounds: AABB,
     colliders: readonly AABB[] = [],
-    groundHeight: GroundHeight = () => 0
+    groundHeight: GroundHeight = () => 0,
+    running = false
   ): void {
     const isMoving = moveVector.x !== 0 || moveVector.z !== 0;
+    const speed = running ? RUN_SPEED : MOVE_SPEED;
 
     if (isMoving) {
-      this.#move(delta, moveVector, bounds, colliders);
+      this.#move(delta, moveVector, speed, bounds, colliders);
       this.#turnTowards(Math.atan2(moveVector.x, moveVector.z), delta);
     }
 
     // Curbs are low, so the character simply steps up and down them.
     this.root.position.y = groundHeight(this.root.position.x, this.root.position.z);
 
-    this.#play(isMoving ? "Walk" : "Idle");
+    // Fall back to Walk for models exported before the Run clip existed.
+    const gait = running && this.#actions.has("Run") ? "Run" : "Walk";
+    this.#play(isMoving ? gait : "Idle");
     this.#mixer?.update(delta);
   }
 
-  #move(delta: number, moveVector: MoveVector, bounds: AABB, colliders: readonly AABB[]): void {
+  #move(delta: number, moveVector: MoveVector, speed: number, bounds: AABB, colliders: readonly AABB[]): void {
     const { x, z } = this.root.position;
 
     // Resolve each axis separately so the character slides along a
     // building's wall instead of getting stuck when moving diagonally.
     const nextX = THREE.MathUtils.clamp(
-      x + moveVector.x * MOVE_SPEED * delta,
+      x + moveVector.x * speed * delta,
       bounds.minX + HALF_SIZE,
       bounds.maxX - HALF_SIZE
     );
@@ -104,7 +111,7 @@ export class Character {
     }
 
     const nextZ = THREE.MathUtils.clamp(
-      z + moveVector.z * MOVE_SPEED * delta,
+      z + moveVector.z * speed * delta,
       bounds.minZ + HALF_SIZE,
       bounds.maxZ - HALF_SIZE
     );
@@ -128,10 +135,18 @@ export class Character {
 
     if (name === "Walk") {
       next.timeScale = Math.min(MOVE_SPEED / WALK_STRIDE, MAX_WALK_TIME_SCALE);
+    } else if (name === "Run") {
+      next.timeScale = RUN_SPEED / RUN_STRIDE;
     }
 
     const previous = this.#current ? this.#actions.get(this.#current) : undefined;
     next.reset().play();
+    if (previous && this.#current !== "Idle" && name !== "Idle") {
+      // Walk and Run both start with the left leg passing, so carry the cycle's
+      // phase over and the legs don't scissor during the cross-fade.
+      const phase = previous.time / previous.getClip().duration;
+      next.time = phase * next.getClip().duration;
+    }
     if (previous) next.crossFadeFrom(previous, FADE_SECONDS, false);
 
     this.#current = name;

@@ -21,10 +21,11 @@ beforeAll(async () => {
 });
 
 describe("boy.glb", () => {
-  it("has the Walk and Idle animations the game plays", () => {
+  it("has the Walk, Run and Idle animations the game plays", () => {
     const names = gltf.animations.map((clip) => clip.name);
 
     expect(names).toContain("Walk");
+    expect(names).toContain("Run");
     expect(names).toContain("Idle");
   });
 
@@ -55,9 +56,9 @@ describe("boy.glb", () => {
     expect(textured.length).toBe(meshes.length);
   });
 
-  it("animates the legs in the Walk clip", () => {
-    const walk = THREE.AnimationClip.findByName(gltf.animations, "Walk")!;
-    const animated = walk.tracks.map((track) => track.name);
+  it.each(["Walk", "Run"])("animates the legs in the %s clip", (clipName) => {
+    const clip = THREE.AnimationClip.findByName(gltf.animations, clipName)!;
+    const animated = clip.tracks.map((track) => track.name);
 
     expect(animated.some((name) => name.startsWith("ThighL"))).toBe(true);
     expect(animated.some((name) => name.startsWith("ThighR"))).toBe(true);

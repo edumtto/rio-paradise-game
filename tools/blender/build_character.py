@@ -64,6 +64,7 @@ for name in [n for n in BONES if n.endswith(".L")]:
 
 FPS = 24
 WALK_FRAMES = 24  # one full cycle (two steps)
+RUN_FRAMES = 16  # one full cycle (two strides)
 IDLE_FRAMES = 48
 
 
@@ -659,6 +660,28 @@ def walk_pose(armature, phase):
     set_rotation(armature, "Head", (X, -3), (Z, 4 * swing))
 
 
+def run_pose(armature, phase):
+    """Like walk_pose (left leg fully forward at π/2) with longer strides, high knees,
+    pumping bent arms and a forward lean."""
+    swing = math.sin(phase)
+    for suffix, side_phase in (("L", phase), ("R", phase + math.pi)):
+        thigh = -50 * math.sin(side_phase) - 10  # negative = forward; biased forward for high knees
+        knee = 12 + 95 * max(0.0, math.cos(side_phase)) ** 1.2  # tuck the heel up as the leg recovers
+        set_rotation(armature, f"Thigh.{suffix}", (X, thigh))
+        set_rotation(armature, f"Shin.{suffix}", (X, knee))
+        set_rotation(armature, f"Foot.{suffix}", (X, -0.7 * (thigh + knee)))
+
+        arm = 45 * math.sin(side_phase)
+        set_rotation(armature, f"UpperArm.{suffix}", (X, arm))
+        set_rotation(armature, f"LowerArm.{suffix}", (X, -75 - 15 * max(0.0, -math.sin(side_phase))))
+        set_rotation(armature, f"Hand.{suffix}", (X, -10))
+
+    set_hips_offset(armature, (0, 0, 0.035 * math.cos(2 * phase) - 0.03))  # bounce, a little crouched
+    set_rotation(armature, "Hips", (Z, 9 * swing))
+    set_rotation(armature, "Spine", (X, 14), (Z, -12 * swing))
+    set_rotation(armature, "Head", (X, -10), (Z, 5 * swing))
+
+
 def idle_pose(armature, phase):
     breath = math.sin(phase)
     set_hips_offset(armature, (0, 0, 0.004 * breath))
@@ -668,6 +691,14 @@ def idle_pose(armature, phase):
         set_rotation(armature, f"UpperArm.{suffix}", (Y, -3 * side * breath))
         set_rotation(armature, f"LowerArm.{suffix}", (X, -8))
         set_rotation(armature, f"Thigh.{suffix}", (X, 0))
+
+
+# Action name -> (frames per cycle, pose function, keyframe step).
+ANIMATIONS = {
+    "Walk": (WALK_FRAMES, walk_pose, 2),
+    "Idle": (IDLE_FRAMES, idle_pose, 4),
+    "Run": (RUN_FRAMES, run_pose, 2),
+}
 
 
 def bake_action(armature, name, frames, pose_fn, step=2):
@@ -709,8 +740,8 @@ def build_animations(armature):
     bpy.context.view_layer.objects.active = armature
     bpy.ops.object.mode_set(mode="POSE")
     check_walk_direction(armature)
-    bake_action(armature, "Walk", WALK_FRAMES, walk_pose)
-    bake_action(armature, "Idle", IDLE_FRAMES, idle_pose, step=4)
+    for name, (frames, pose_fn, step) in ANIMATIONS.items():
+        bake_action(armature, name, frames, pose_fn, step)
     reset_pose(armature)
     bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -781,4 +812,5 @@ def main():
     export_glb()
 
 
-main()
+if __name__ == "__main__":
+    main()

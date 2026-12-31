@@ -115,7 +115,8 @@ export class Game {
       this.input.getMoveVector(),
       this.world.bounds,
       this.world.colliders,
-      (x, z) => this.world.groundHeightAt(x, z)
+      (x, z) => this.world.groundHeightAt(x, z),
+      this.input.isRunning
     );
     this.world.followTarget(this.character.root.position);
     this.#updateCamera();
