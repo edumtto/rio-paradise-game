@@ -60,4 +60,38 @@ describe("World", () => {
     expect((mesh!.material as THREE.MeshStandardMaterial).color.getHex()).toBe(0xffffff);
     expect(texture.wrapS).toBe(THREE.RepeatWrapping);
   });
+
+  it("covers the median with generated cobblestones that tile both ways", () => {
+    const world = new World(new THREE.Scene());
+    const cobbles = world.scenario.surfaces.filter((s) => s.texture?.name === "cobblestone");
+    expect(cobbles.length).toBe(1);
+
+    const mesh = world.group
+      .getObjectsByProperty("type", "Mesh")
+      .find((m): m is THREE.Mesh => m instanceof THREE.Mesh && "map" in m.material && m.material.map instanceof THREE.DataTexture);
+    const map = (mesh!.material as THREE.MeshStandardMaterial).map!;
+
+    expect(map.wrapS).toBe(THREE.RepeatWrapping);
+    expect(map.wrapT).toBe(THREE.RepeatWrapping);
+  });
+
+  it("textures the curb faces with cement tiled along the curb", () => {
+    const world = new World(new THREE.Scene());
+    const curbs = world.group
+      .getObjectsByProperty("type", "Mesh")
+      .filter((m): m is THREE.Mesh => m instanceof THREE.Mesh && m.geometry instanceof THREE.BoxGeometry && "map" in m.material && m.material.map !== null);
+
+    expect(curbs.length).toBe(world.scenario.platforms.length);
+
+    // On the street-facing side, U runs along the curb and V up it, in tiles.
+    const { geometry } = curbs[0]!;
+    const tile = world.scenario.platforms[0]!.texture!;
+    const position = geometry.getAttribute("position");
+    const uv = geometry.getAttribute("uv");
+    const normal = geometry.getAttribute("normal");
+    const i = Array.from({ length: normal.count }, (_, i) => i).find((i) => normal.getZ(i) === 1)!;
+
+    expect(uv.getX(i)).toBeCloseTo(position.getX(i) / tile.tileWidth);
+    expect(uv.getY(i)).toBeCloseTo(position.getY(i) / tile.tileDepth);
+  });
 });

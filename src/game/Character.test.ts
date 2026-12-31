@@ -60,7 +60,18 @@ describe("Character", () => {
     expect(character.root.position.z).toBeCloseTo(Math.SQRT1_2);
   });
 
-  it("turns to face the direction it moves in", () => {
+  it("stands on the ground height under it, stepping up and down curbs", () => {
+    const character = createCharacter();
+    const curbAtX1 = (x: number) => (x >= 1 ? 0.15 : 0);
+
+    character.update(0.5, { x: 1, z: 0 }, BOUNDS, [], curbAtX1);
+    expect(character.root.position.y).toBe(0.15);
+
+    character.update(0.5, { x: -1, z: 0 }, BOUNDS, [], curbAtX1);
+    expect(character.root.position.y).toBe(0);
+  });
+
+    it("turns to face the direction it moves in", () => {
     const character = createCharacter();
 
     for (let i = 0; i < 60; i++) character.update(1 / 60, { x: 1, z: 0 }, BOUNDS);

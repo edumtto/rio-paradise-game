@@ -1,9 +1,12 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { createCementPixels, createCobblestonePixels } from "./proceduralTextures.ts";
 import type { AABB } from "./collision.ts";
 import {
   COLORS,
   createScenario,
+  groundHeightAt,
+  type Platform,
   type Scenario,
   type Surface,
   type SurfaceTexture,
@@ -12,6 +15,14 @@ import {
 /** Offset of the sun from the point it lights, so shadows fall the same way everywhere. */
 const SUN_OFFSET = new THREE.Vector3(15, 30, 10);
 const SHADOW_EXTENT = 30;
+const PROCEDURAL_TEXTURE_SIZE = 256;
+
+/** The mosaic image only tiles left to right; the generated textures tile both ways. */
+const WRAP_Z: Record<SurfaceTexture["name"], THREE.Wrapping> = {
+  beachSidewalk: THREE.ClampToEdgeWrapping,
+  cobblestone: THREE.RepeatWrapping,
+  cement: THREE.RepeatWrapping,
+};
 
 export class World {
   readonly group = new THREE.Group();
@@ -27,7 +38,10 @@ export class World {
     this.scenario = scenario;
 
     this.group.add(this.#createBaseGround());
+    this.group.add(this.#createPlatforms(scenario.platforms));
     this.group.add(this.#createSurfaces(scenario.surfaces));
+    this.setTexture("cobblestone", createProceduralTexture(createCobblestonePixels));
+    this.setTexture("cement", createProceduralTexture(createCementPixels));
     this.group.add(this.#createBuildings(), this.#createBeachProps());
 
     this.sun = this.#createSun();
@@ -48,6 +62,10 @@ export class World {
     return this.scenario.spawn;
   }
 
+  groundHeightAt(x: number, z: number): number {
+    return groundHeightAt(this.scenario.platforms, x, z);
+  }
+
   /**
    * Keeps the sun's shadow camera centered on a point (usually the character),
    * so a small, sharp shadow map is enough for a large world.
@@ -57,14 +75,14 @@ export class World {
     this.sun.target.position.copy(position);
   }
 
-  /** Applies a loaded image to every surface using it, tiled as the scenario says. */
+  /** Applies a texture to every surface using it, tiled as the scenario says. */
   setTexture(name: SurfaceTexture["name"], texture: THREE.Texture): void {
     const material = this.#texturedMaterials.get(name);
     if (!material) return;
 
-    // Tiles repeat along X only; clamping Z keeps the strip edges from bleeding.
+    // Clamping Z on textures that don't tile that way keeps strip edges from bleeding.
     texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.wrapT = WRAP_Z[name];
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 8; // the renderer clamps it to what the GPU supports
     texture.needsUpdate = true;
@@ -134,6 +152,27 @@ export class World {
     return group;
   }
 
+  /** Boxes for the raised ground; their sides are the curbs, surfaces cover their tops. */
+  #createPlatforms(platforms: readonly Platform[]): THREE.Group {
+    const group = new THREE.Group();
+
+    for (const { rect, height, color, texture } of platforms) {
+      const width = rect.maxX - rect.minX;
+      const depth = rect.maxZ - rect.minZ;
+      const geometry = new THREE.BoxGeometry(width, height, depth);
+      geometry.translate(rect.minX + width / 2, height / 2, rect.minZ + depth / 2);
+      if (texture) setBoxUVs(geometry, texture);
+
+      const material = texture ? this.#texturedMaterial(texture.name, color) : this.#material(color);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+
+    return group;
+  }
+
   #createSurface(rect: AABB, color: number, elevation: number): THREE.Mesh {
     const width = rect.maxX - rect.minX;
     const depth = rect.maxZ - rect.minZ;
@@ -196,11 +235,13 @@ export class World {
     }
 
     for (const { x, z, roofColor } of this.scenario.kiosks) {
+      const ground = this.groundHeightAt(x, z);
+
       const body = this.#createBox(2, 2.4, 2, COLORS.kiosk);
-      body.position.set(x, 1.2, z);
+      body.position.set(x, ground + 1.2, z);
 
       const roof = this.#createBox(3, 0.3, 3, roofColor);
-      roof.position.set(x, 2.55, z);
+      roof.position.set(x, ground + 2.55, z);
 
       group.add(body, roof);
     }
@@ -226,6 +267,16 @@ export class World {
   }
 }
 
+function createProceduralTexture(createPixels: (options: { size: number }) => Uint8Array): THREE.DataTexture {
+  const size = PROCEDURAL_TEXTURE_SIZE;
+  const texture = new THREE.DataTexture(createPixels({ size }), size, size);
+  // DataTexture defaults to nearest filtering without mipmaps, which shimmers at a distance.
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  return texture;
+}
+
 /** UVs from world X/Z, so the image keeps its size however large the surface is. */
 function setTileUVs(geometry: THREE.BufferGeometry, rect: AABB, texture: SurfaceTexture): void {
   const position = geometry.getAttribute("position");
@@ -233,6 +284,23 @@ function setTileUVs(geometry: THREE.BufferGeometry, rect: AABB, texture: Surface
 
   for (let i = 0; i < position.count; i++) {
     uv.setXY(i, position.getX(i) / texture.tileWidth, (position.getZ(i) - rect.minZ) / texture.tileDepth);
+  }
+  uv.needsUpdate = true;
+}
+
+/** World-space UVs on each face of a box: X along it where possible, Y up on the sides. */
+function setBoxUVs(geometry: THREE.BufferGeometry, texture: SurfaceTexture): void {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const uv = geometry.getAttribute("uv");
+
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    const [u, v] =
+      Math.abs(normal.getY(i)) > 0.5 ? [x, z] : Math.abs(normal.getX(i)) > 0.5 ? [z, y] : [x, y];
+    uv.setXY(i, u / texture.tileWidth, v / texture.tileDepth);
   }
   uv.needsUpdate = true;
 }

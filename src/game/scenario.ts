@@ -1,17 +1,20 @@
 import { boxAround, overlaps, type AABB } from "./collision.ts";
+import { createRandom } from "./random.ts";
 
 // Pure layout data for the beach scenario. World.ts turns it into meshes;
 // keeping it free of three.js makes the layout easy to test.
 //
 // Along the Z axis, from the sea (negative Z) to the city (positive Z):
-//   ocean | sand | beach sidewalk | avenue | blocks of buildings split by streets
+//   ocean | sand | beach sidewalk | bike lane | median | avenue | blocks of buildings split by streets
+//
+// The beach sidewalk and the median are raised behind curbs (see `Platform`).
 
 /**
  * Image tiled across a surface in world space. `color` is shown until it loads.
  * Tiles start at the surface's min Z edge.
  */
 export interface SurfaceTexture {
-  name: "beachSidewalk";
+  name: "beachSidewalk" | "cobblestone" | "cement";
   tileWidth: number;
   tileDepth: number;
 }
@@ -21,6 +24,16 @@ export interface Surface {
   rect: AABB;
   color: number;
   elevation: number;
+  texture?: SurfaceTexture;
+}
+
+/** Raised block of ground behind a curb; the character walks on its top. */
+export interface Platform {
+  rect: AABB;
+  height: number;
+  /** Color of the curb faces; surfaces on top give the walkable side its look. */
+  color: number;
+  /** Texture of the curb faces, tiled with X along the curb and Y up. */
   texture?: SurfaceTexture;
 }
 
@@ -56,6 +69,8 @@ export interface Scenario {
   bounds: AABB;
   spawn: { x: number; z: number };
   surfaces: Surface[];
+  platforms: Platform[];
+  /** Areas for vehicles and bikes, kept clear of buildings. */
   roads: AABB[];
   buildings: BuildingSpec[];
   palms: PalmSpec[];
@@ -73,6 +88,10 @@ export const COLORS = {
   beachSidewalk: 0xf2efe6,
   asphalt: 0x4a4a4f,
   laneMarking: 0xf2c230,
+  bikeLane: 0x30343d,
+  curb: 0xbdb8ae,
+  curbSeam: 0x6b6760,
+  cobblestone: 0xc4bfb4,
   blockSidewalk: 0xbdbab3,
   palmTrunk: 0x8a6440,
   palmLeaves: 0x3f8f3a,
@@ -94,11 +113,26 @@ const LOTS_PER_BLOCK = { columns: 3, rows: 2 };
 const LOT_GAP = 0.6;
 
 const HALF_WIDTH = (BLOCK_COLUMNS * BLOCK_WIDTH + (BLOCK_COLUMNS - 1) * STREET_WIDTH) / 2;
-const SHORELINE_Z = -40;
-const SIDEWALK_MIN_Z = -22;
 const AVENUE_MIN_Z = -10;
+/** Raised cobblestone strip between the bike lane and the avenue. */
+const MEDIAN_MIN_Z = AVENUE_MIN_Z - 1.2;
+const BIKE_LANE_MIN_Z = MEDIAN_MIN_Z - 2.5;
+const SIDEWALK_MAX_Z = BIKE_LANE_MIN_Z;
+const SIDEWALK_MIN_Z = SIDEWALK_MAX_Z - 12;
+/** Concrete curb stones along both edges of the sidewalk and the median. */
+const CURB_WIDTH = 0.2;
+const CURB_SEAM_WIDTH = 0.01;
+const MOSAIC_MIN_Z = SIDEWALK_MIN_Z + CURB_WIDTH;
+const MOSAIC_MAX_Z = SIDEWALK_MAX_Z - CURB_WIDTH;
+const SHORELINE_Z = SIDEWALK_MIN_Z - 18;
+/** Height of the sidewalk and median above the streets and sand. */
+const CURB_HEIGHT = 0.15;
 /** Aspect ratio of `assets/sidewalk.png` (1161 x 750). */
 const SIDEWALK_TEXTURE_ASPECT = 1161 / 750;
+/** One repeat of the procedural cobblestone texture (14 stones a side, ~10 cm each). */
+const COBBLESTONE_TILE: SurfaceTexture = { name: "cobblestone", tileWidth: 1.4, tileDepth: 1.4 };
+/** One repeat of the procedural cement texture: a 1 m curb stone, ending in a joint. */
+const CEMENT_TILE: SurfaceTexture = { name: "cement", tileWidth: 1, tileDepth: 1 };
 const CITY_MIN_Z = 0;
 const CITY_MAX_Z = CITY_MIN_Z + BLOCK_ROWS * (BLOCK_DEPTH + STREET_WIDTH);
 
@@ -110,18 +144,6 @@ const PALM_Z = SIDEWALK_MIN_Z - 2;
 const KIOSK_XS = [-36, -12, 12, 36];
 const UMBRELLA_COUNT = 24;
 const UMBRELLA_MIN_DISTANCE = 3.5;
-
-/** Small seeded PRNG (mulberry32) so the layout is the same on every load. */
-function createRandom(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function pick<T>(random: () => number, items: readonly T[]): T {
   return items[Math.floor(random() * items.length)]!;
@@ -142,18 +164,48 @@ function createBeachSurfaces(): Surface[] {
     { rect: strip(SHORELINE_Z - 0.8, SHORELINE_Z, 300), color: COLORS.foam, elevation: 0.02 },
     { rect: strip(SHORELINE_Z, SIDEWALK_MIN_Z), color: COLORS.sand, elevation: 0.01 },
     {
-      rect: strip(SIDEWALK_MIN_Z, AVENUE_MIN_Z),
+      rect: strip(MOSAIC_MIN_Z, MOSAIC_MAX_Z),
       color: COLORS.beachSidewalk,
-      elevation: 0.02,
+      elevation: CURB_HEIGHT + 0.01,
       // The image tiles left to right but not top to bottom, so one tile spans
-      // the whole depth of the sidewalk, keeps its proportions and repeats along it.
+      // the whole depth of the mosaic, keeps its proportions and repeats along it.
       texture: {
         name: "beachSidewalk",
-        tileWidth: (AVENUE_MIN_Z - SIDEWALK_MIN_Z) * SIDEWALK_TEXTURE_ASPECT,
-        tileDepth: AVENUE_MIN_Z - SIDEWALK_MIN_Z,
+        tileWidth: (MOSAIC_MAX_Z - MOSAIC_MIN_Z) * SIDEWALK_TEXTURE_ASPECT,
+        tileDepth: MOSAIC_MAX_Z - MOSAIC_MIN_Z,
       },
     },
+    {
+      rect: strip(MEDIAN_MIN_Z + CURB_WIDTH, AVENUE_MIN_Z - CURB_WIDTH),
+      color: COLORS.cobblestone,
+      elevation: CURB_HEIGHT + 0.01,
+      texture: COBBLESTONE_TILE,
+    },
+    // Curb tops, matching the curb faces of the platforms below.
+    ...[SIDEWALK_MIN_Z, MOSAIC_MAX_Z, MEDIAN_MIN_Z, AVENUE_MIN_Z - CURB_WIDTH].map((minZ) => ({
+      rect: strip(minZ, minZ + CURB_WIDTH),
+      color: COLORS.curb,
+      elevation: CURB_HEIGHT + 0.01,
+      texture: CEMENT_TILE,
+    })),
+    // Dark seams where each curb meets the paving it frames.
+    ...[MOSAIC_MIN_Z, MOSAIC_MAX_Z, MEDIAN_MIN_Z + CURB_WIDTH, AVENUE_MIN_Z - CURB_WIDTH].map((z) => ({
+      rect: strip(z - CURB_SEAM_WIDTH / 2, z + CURB_SEAM_WIDTH / 2),
+      color: COLORS.curbSeam,
+      elevation: CURB_HEIGHT + 0.02,
+    })),
+    { rect: strip(BIKE_LANE_MIN_Z, MEDIAN_MIN_Z), color: COLORS.bikeLane, elevation: 0.01 },
   ];
+
+  // Dashed center line of the bike lane.
+  const bikeLaneCenterZ = (BIKE_LANE_MIN_Z + MEDIAN_MIN_Z) / 2;
+  for (let x = -VISUAL_HALF_WIDTH; x < VISUAL_HALF_WIDTH; x += 2.5) {
+    surfaces.push({
+      rect: { minX: x, maxX: x + 1.2, minZ: bikeLaneCenterZ - 0.06, maxZ: bikeLaneCenterZ + 0.06 },
+      color: COLORS.laneMarking,
+      elevation: 0.02,
+    });
+  }
 
   // Dashed center line of the avenue.
   const avenueCenterZ = (AVENUE_MIN_Z + CITY_MIN_Z) / 2;
@@ -168,8 +220,28 @@ function createBeachSurfaces(): Surface[] {
   return surfaces;
 }
 
+function createPlatforms(): Platform[] {
+  return [
+    { rect: strip(SIDEWALK_MIN_Z, SIDEWALK_MAX_Z), height: CURB_HEIGHT, color: COLORS.curb, texture: CEMENT_TILE },
+    { rect: strip(MEDIAN_MIN_Z, AVENUE_MIN_Z), height: CURB_HEIGHT, color: COLORS.curb, texture: CEMENT_TILE },
+  ];
+}
+
+/** Height of the walkable ground at a point: the top of a platform, or 0. */
+export function groundHeightAt(platforms: readonly Platform[], x: number, z: number): number {
+  let height = 0;
+  for (const { rect, height: top } of platforms) {
+    const inside = x >= rect.minX && x <= rect.maxX && z >= rect.minZ && z <= rect.maxZ;
+    if (inside) height = Math.max(height, top);
+  }
+  return height;
+}
+
 function createRoads(): AABB[] {
-  const roads: AABB[] = [strip(AVENUE_MIN_Z, CITY_MIN_Z, HALF_WIDTH)];
+  const roads: AABB[] = [
+    strip(BIKE_LANE_MIN_Z, MEDIAN_MIN_Z, HALF_WIDTH),
+    strip(AVENUE_MIN_Z, CITY_MIN_Z, HALF_WIDTH),
+  ];
 
   for (let column = 1; column < BLOCK_COLUMNS; column++) {
     const minX = -HALF_WIDTH + column * (BLOCK_WIDTH + STREET_WIDTH) - STREET_WIDTH;
@@ -263,7 +335,7 @@ export function createScenario(seed = 2016): Scenario {
     ...umbrellas.map((u) => boxAround(u.x, u.z, 0.3, 0.3)),
   ];
 
-  const spawn = { x: 0, z: (SIDEWALK_MIN_Z + AVENUE_MIN_Z) / 2 };
+  const spawn = { x: 0, z: (SIDEWALK_MIN_Z + SIDEWALK_MAX_Z) / 2 };
   if (colliders.some((box) => overlaps(box, boxAround(spawn.x, spawn.z, 1, 1)))) {
     throw new Error("Scenario spawn point is blocked");
   }
@@ -272,6 +344,7 @@ export function createScenario(seed = 2016): Scenario {
     bounds: { minX: -HALF_WIDTH, maxX: HALF_WIDTH, minZ: SHORELINE_Z, maxZ: CITY_MAX_Z },
     spawn,
     surfaces,
+    platforms: createPlatforms(),
     roads: createRoads(),
     buildings,
     palms,

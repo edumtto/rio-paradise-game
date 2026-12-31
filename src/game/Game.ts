@@ -109,7 +109,13 @@ export class Game {
   #tick(): void {
     const delta = this.clock.getDelta();
 
-    this.character.update(delta, this.input.getMoveVector(), this.world.bounds, this.world.colliders);
+    this.character.update(
+      delta,
+      this.input.getMoveVector(),
+      this.world.bounds,
+      this.world.colliders,
+      (x, z) => this.world.groundHeightAt(x, z)
+    );
     this.world.followTarget(this.character.root.position);
     this.#updateCamera();
 

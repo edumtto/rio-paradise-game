@@ -16,6 +16,9 @@ const FADE_SECONDS = 0.15;
 
 type AnimationName = "Walk" | "Idle";
 
+/** Height of the walkable ground at a point on the XZ plane. */
+export type GroundHeight = (x: number, z: number) => number;
+
 export class Character {
   /** Ground-level anchor used for movement, collision and the camera. */
   readonly root = new THREE.Group();
@@ -65,13 +68,22 @@ export class Character {
     this.#play("Idle");
   }
 
-  update(delta: number, moveVector: MoveVector, bounds: AABB, colliders: readonly AABB[] = []): void {
+  update(
+    delta: number,
+    moveVector: MoveVector,
+    bounds: AABB,
+    colliders: readonly AABB[] = [],
+    groundHeight: GroundHeight = () => 0
+  ): void {
     const isMoving = moveVector.x !== 0 || moveVector.z !== 0;
 
     if (isMoving) {
       this.#move(delta, moveVector, bounds, colliders);
       this.#turnTowards(Math.atan2(moveVector.x, moveVector.z), delta);
     }
+
+    // Curbs are low, so the character simply steps up and down them.
+    this.root.position.y = groundHeight(this.root.position.x, this.root.position.z);
 
     this.#play(isMoving ? "Walk" : "Idle");
     this.#mixer?.update(delta);
