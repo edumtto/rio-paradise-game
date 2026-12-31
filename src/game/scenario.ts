@@ -1,4 +1,5 @@
 import { boxAround, overlaps, type AABB } from "./collision.ts";
+import { beachHeightAt, type Beach } from "./beach.ts";
 import { createRandom } from "./random.ts";
 
 // Pure layout data for the beach scenario. World.ts turns it into meshes;
@@ -72,6 +73,8 @@ export interface Scenario {
   spawn: { x: number; z: number };
   surfaces: Surface[];
   platforms: Platform[];
+  /** Sloping sand between the sidewalk and the sea, built as its own mesh. */
+  beach: Beach;
   /** Areas for vehicles and bikes, kept clear of buildings. */
   roads: AABB[];
   buildings: BuildingSpec[];
@@ -83,10 +86,9 @@ export interface Scenario {
 
 export const COLORS = {
   sky: 0x9fd8f0,
-  ocean: 0x2f8fc4,
-  shallowWater: 0x5fc1d9,
+  ocean: 0x1f6f78,
+  shallowWater: 0x3fa39b,
   foam: 0xf2f7f7,
-  sand: 0xead59e,
   beachSidewalk: 0xf2efe6,
   asphalt: 0x4a4a4f,
   laneMarking: 0xf2c230,
@@ -124,7 +126,10 @@ const CURB_WIDTH = 0.2;
 const CURB_SEAM_WIDTH = 0.01;
 const MOSAIC_MIN_Z = SIDEWALK_MIN_Z + CURB_WIDTH;
 const MOSAIC_MAX_Z = SIDEWALK_MAX_Z - CURB_WIDTH;
-const SHORELINE_Z = SIDEWALK_MIN_Z - 18;
+const SHORELINE_Z = SIDEWALK_MIN_Z - 36;
+/** How far the sand slopes down from the sidewalk to the water. */
+const BEACH_DROP = 1.8;
+const WATER_Y = -BEACH_DROP;
 /** Height of the sidewalk and median above the streets and sand. */
 const CURB_HEIGHT = 0.15;
 /** Aspect ratio of `assets/sidewalk.png` (1161 x 750). */
@@ -144,7 +149,7 @@ const VISUAL_HALF_WIDTH = HALF_WIDTH + 30;
 const PALM_SPACING = 8;
 const PALM_Z = SIDEWALK_MIN_Z - 2;
 const KIOSK_XS = [-36, -12, 12, 36];
-const UMBRELLA_COUNT = 24;
+const UMBRELLA_COUNT = 36;
 const UMBRELLA_MIN_DISTANCE = 3.5;
 
 function pick<T>(random: () => number, items: readonly T[]): T {
@@ -161,10 +166,11 @@ function strip(minZ: number, maxZ: number, halfWidth = VISUAL_HALF_WIDTH): AABB 
 
 function createBeachSurfaces(): Surface[] {
   const surfaces: Surface[] = [
-    { rect: strip(SHORELINE_Z - 200, SHORELINE_Z, 300), color: COLORS.ocean, elevation: 0 },
-    { rect: strip(SHORELINE_Z - 5, SHORELINE_Z, 300), color: COLORS.shallowWater, elevation: 0.01 },
-    { rect: strip(SHORELINE_Z - 0.8, SHORELINE_Z, 300), color: COLORS.foam, elevation: 0.02 },
-    { rect: strip(SHORELINE_Z, SIDEWALK_MIN_Z), color: COLORS.sand, elevation: 0.01 },
+    { rect: strip(SHORELINE_Z - 200, SHORELINE_Z, 300), color: COLORS.ocean, elevation: WATER_Y },
+    { rect: strip(SHORELINE_Z - 9, SHORELINE_Z, 300), color: COLORS.shallowWater, elevation: WATER_Y + 0.01 },
+    // Surf: the wash at the shore and a wave breaking farther out.
+    { rect: strip(SHORELINE_Z - 1.2, SHORELINE_Z, 300), color: COLORS.foam, elevation: WATER_Y + 0.02 },
+    { rect: strip(SHORELINE_Z - 6.5, SHORELINE_Z - 5.3, 300), color: COLORS.foam, elevation: WATER_Y + 0.02 },
     {
       rect: strip(MOSAIC_MIN_Z, MOSAIC_MAX_Z),
       color: COLORS.beachSidewalk,
@@ -265,9 +271,13 @@ function createPlatforms(blocks: readonly AABB[]): Platform[] {
   }));
 }
 
-/** Height of the walkable ground at a point: the top of a platform, or 0. */
-export function groundHeightAt(platforms: readonly Platform[], x: number, z: number): number {
-  let height = 0;
+/** Height of the walkable ground at a point: the top of a platform, the sand, or 0. */
+export function groundHeightAt(
+  { platforms, beach }: Pick<Scenario, "platforms" | "beach">,
+  x: number,
+  z: number
+): number {
+  let height = beachHeightAt(beach, z);
   for (const { rect, height: top } of platforms) {
     const inside = x >= rect.minX && x <= rect.maxX && z >= rect.minZ && z <= rect.maxZ;
     if (inside) height = Math.max(height, top);
@@ -386,6 +396,7 @@ export function createScenario(seed = 2016): Scenario {
     spawn,
     surfaces,
     platforms: createPlatforms(blocks),
+    beach: { backZ: SIDEWALK_MIN_Z, shorelineZ: SHORELINE_Z, drop: BEACH_DROP },
     roads: createRoads(),
     buildings,
     palms,

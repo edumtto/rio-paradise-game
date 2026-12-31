@@ -4,6 +4,7 @@ import {
   createCementPixels,
   createCobblestonePixels,
   createFrondPixels,
+  createSandPixels,
 } from "./proceduralTextures.ts";
 
 const SIZE = 64;
@@ -128,5 +129,22 @@ describe("createFrondPixels", () => {
 
     expect(dry[stem]!).toBeGreaterThan(dry[stem + 1]!); // red over green
     expect(pixels[stem + 1]!).toBeGreaterThan(pixels[stem + 2]!); // green over blue
+  });
+});
+
+describe("createSandPixels", () => {
+  const pixels = createSandPixels({ size: SIZE });
+
+  it("is near white with grain, so the sand's colors show through", () => {
+    const values = Array.from({ length: SIZE * SIZE }, (_, i) => brightness(pixels, i % SIZE, Math.floor(i / SIZE)));
+    const mean = values.reduce((a, b) => a + b) / values.length;
+
+    expect(mean).toBeGreaterThan(215);
+    expect(Math.min(...values)).toBeLessThan(200);
+  });
+
+  it("tiles seamlessly both ways", () => {
+    expect(columnDifference(pixels, SIZE - 1, 0)).toBeLessThan(columnDifference(pixels, 0, 1) * 2 + 5);
+    expect(rowDifference(pixels, SIZE - 1, 0)).toBeLessThan(rowDifference(pixels, 0, 1) * 2 + 5);
   });
 });

@@ -280,3 +280,53 @@ export function createFrondPixels({
 
   return pixels;
 }
+
+export interface SandOptions {
+  size?: number;
+  seed?: number;
+}
+
+/** Noise layers for the sand's lumps and dimples: cells per side and weight. */
+const SAND_OCTAVES = [
+  { cells: 8, weight: 1 },
+  { cells: 16, weight: 0.6 },
+  { cells: 32, weight: 0.35 },
+];
+
+/**
+ * Sand grain: near white, so the surface's own colors show through, with
+ * lumpy shading, fine grain and a few darker grains and shell bits.
+ */
+export function createSandPixels({ size = 256, seed = 13 }: SandOptions = {}): Uint8Array {
+  const random = createRandom(seed);
+  const octaves = SAND_OCTAVES.map(({ cells, weight }) => ({
+    cells,
+    weight,
+    grid: Array.from({ length: cells * cells }, random),
+  }));
+  const totalWeight = octaves.reduce((sum, { weight }) => sum + weight, 0);
+  const pixels = new Uint8Array(size * size * 4);
+
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      let noise = 0;
+      for (const { cells, weight, grid } of octaves) {
+        noise += weight * valueNoise(grid, cells, px / size, py / size);
+      }
+
+      let shade = 0.86 + 0.12 * (noise / totalWeight) + (random() - 0.5) * 0.08;
+      let tint: RGB = [1, 1, 1];
+      const speck = random();
+      if (speck < 0.012) shade *= 0.72; // dark grain
+      else if (speck < 0.016) tint = [1.04, 1.02, 0.96]; // shell bit
+
+      const offset = (py * size + px) * 4;
+      for (let i = 0; i < 3; i++) {
+        pixels[offset + i] = Math.min(255, Math.max(0, 255 * shade * tint[i]!));
+      }
+      pixels[offset + 3] = 255;
+    }
+  }
+
+  return pixels;
+}

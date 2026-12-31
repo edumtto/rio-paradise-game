@@ -14,13 +14,13 @@ function isInside(box: AABB, bounds: AABB): boolean {
 /** Walks the character in one direction in small, frame-sized steps. */
 function walk(character: Character, direction: { x: number; z: number }, seconds: number): void {
   const step = 1 / 60;
-  const groundHeight = (x: number, z: number) => groundHeightAt(scenario.platforms, x, z);
+  const groundHeight = (x: number, z: number) => groundHeightAt(scenario, x, z);
   for (let t = 0; t < seconds; t += step) {
     character.update(step, direction, scenario.bounds, scenario.colliders, groundHeight);
   }
 }
 
-const height = (z: number) => groundHeightAt(scenario.platforms, 0, z);
+const height = (z: number) => groundHeightAt(scenario, 0, z);
 
 describe("createScenario", () => {
   it("is the same for the same seed and different for another", () => {
@@ -82,7 +82,7 @@ describe("createScenario", () => {
     expect(height((bikeLane.minZ + bikeLane.maxZ) / 2)).toBe(0); // bike lane
     expect(height(bikeLane.maxZ + 0.5)).toBe(sidewalkHeight); // median
     expect(height(bikeLane.maxZ + 3)).toBe(0); // avenue
-    expect(height(scenario.spawn.z - 15)).toBe(0); // sand
+    expect(height(scenario.spawn.z - 15)).toBeLessThan(0); // sand, sloping down to the sea
   });
 
   it("puts the character back at street level after crossing the curbs", () => {
@@ -123,7 +123,7 @@ describe("createScenario", () => {
     for (const { rect } of seams) {
       expect(curbs.some((curb) => touches(curb.rect, rect))).toBe(true);
       const x = Math.max(rect.minX, scenario.bounds.minX + 1);
-      expect(groundHeightAt(scenario.platforms, x, (rect.minZ + rect.maxZ) / 2)).toBeGreaterThan(0);
+      expect(groundHeightAt(scenario, x, (rect.minZ + rect.maxZ) / 2)).toBeGreaterThan(0);
     }
   });
 
@@ -131,8 +131,8 @@ describe("createScenario", () => {
     const block = scenario.platforms.find((p) => p.rect.minZ >= 0)!;
     const sidewalk = { x: block.rect.minX + 0.5, z: block.rect.minZ + 0.5 };
 
-    expect(groundHeightAt(scenario.platforms, sidewalk.x, sidewalk.z)).toBeGreaterThan(0);
-    expect(groundHeightAt(scenario.platforms, block.rect.minX - 1, sidewalk.z)).toBe(0);
+    expect(groundHeightAt(scenario, sidewalk.x, sidewalk.z)).toBeGreaterThan(0);
+    expect(groundHeightAt(scenario, block.rect.minX - 1, sidewalk.z)).toBe(0);
   });
 
   it("leaves a 3 m sidewalk between each block's curb and its buildings", () => {
@@ -144,5 +144,33 @@ describe("createScenario", () => {
       expect(building.minZ - block.minZ).toBeGreaterThanOrEqual(3);
       expect(block.maxZ - building.maxZ).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  it("slopes 36 m of sand from the sidewalk down to the water", () => {
+    const { beach } = scenario;
+
+    expect(beach.backZ - beach.shorelineZ).toBe(36);
+    expect(height(beach.backZ + 0.01)).toBeGreaterThanOrEqual(0);
+    expect(height(beach.shorelineZ)).toBeCloseTo(-beach.drop);
+    expect(scenario.bounds.minZ).toBe(beach.shorelineZ);
+  });
+
+  it("puts the sea surface at the water level", () => {
+    const ocean = scenario.surfaces.find((s) => s.color === COLORS.ocean)!;
+    expect(ocean.elevation).toBe(-scenario.beach.drop);
+  });
+
+  it("walks the character down the sand to the water's edge", () => {
+    // A lane down the beach clear of palms and umbrellas.
+    const laneX = Array.from({ length: 160 }, (_, i) => -40 + i * 0.5).find((x) => {
+      const lane = { minX: x - 0.6, maxX: x + 0.6, minZ: scenario.bounds.minZ, maxZ: scenario.spawn.z };
+      return !scenario.colliders.some((box) => overlaps(box, lane));
+    })!;
+    const character = new Character(new THREE.Scene(), { x: laneX, z: scenario.spawn.z });
+
+    walk(character, { x: 0, z: -1 }, 15);
+
+    expect(character.root.position.z).toBeCloseTo(scenario.bounds.minZ + 0.5);
+    expect(character.root.position.y).toBeLessThan(-scenario.beach.drop + 0.1);
   });
 });

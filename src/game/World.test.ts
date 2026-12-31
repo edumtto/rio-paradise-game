@@ -140,4 +140,30 @@ describe("World", () => {
     expect(materialOf(building).opacity).toBe(1);
     expect(materialOf(building).transparent).toBe(false);
   });
+
+  it("builds the sand as a sloping, vertex-colored mesh that runs on under the sea", () => {
+    const world = new World(new THREE.Scene());
+    const sand = (world.group.getObjectsByProperty("type", "Mesh") as THREE.Mesh[]).find((m) =>
+      Boolean((m.material as THREE.MeshStandardMaterial).vertexColors)
+    )!;
+    sand.geometry.computeBoundingBox();
+    const { min, max } = sand.geometry.boundingBox!;
+
+    expect(max.y).toBeCloseTo(0);
+    expect(max.z).toBeCloseTo(world.scenario.beach.backZ);
+    expect(min.z).toBeLessThan(world.scenario.beach.shorelineZ);
+    expect(min.y).toBeLessThan(-world.scenario.beach.drop);
+    // Faces point up, so the sand isn't culled from above.
+    expect(sand.geometry.getAttribute("normal").getY(0)).toBeGreaterThan(0.9);
+  });
+
+  it("stands the umbrellas on the sloping sand", () => {
+    const world = new World(new THREE.Scene());
+    const meshes = world.group.getObjectsByProperty("type", "Mesh") as THREE.Mesh[];
+
+    for (const { x, z } of world.scenario.umbrellas) {
+      const pole = meshes.find((m) => m.position.x === x && m.position.z === z && m.geometry instanceof THREE.CylinderGeometry)!;
+      expect(pole.position.y).toBeCloseTo(world.groundHeightAt(x, z) + 1.1);
+    }
+  });
 });

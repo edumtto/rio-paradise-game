@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { createCementPixels, createCobblestonePixels } from "./proceduralTextures.ts";
+import { beachHeightAt, sandColorAt } from "./beach.ts";
+import { createCementPixels, createCobblestonePixels, createSandPixels } from "./proceduralTextures.ts";
 import { boxBlocks, fadeOccluders, type Occluder } from "./occlusion.ts";
 import { PalmTrees } from "./palmTree.ts";
 import { createProceduralTexture } from "./textures.ts";
@@ -18,6 +19,15 @@ import {
 /** Offset of the sun from the point it lights, so shadows fall the same way everywhere. */
 const SUN_OFFSET = new THREE.Vector3(15, 30, 10);
 const SHADOW_EXTENT = 30;
+/** Ground strips run this far past the walkable area, into the fog. */
+const VISUAL_MARGIN = 30;
+/** Grid spacing of the sand mesh: coarse along the beach, fine across its slope. */
+const SAND_STEP_X = 2;
+const SAND_STEP_Z = 0.5;
+/** How far the sand continues under the water. */
+const SAND_UNDERWATER = 10;
+/** Sand covered by one repeat of the grain texture. */
+const SAND_TILE = 2;
 
 /** The mosaic image only tiles left to right; the generated textures tile both ways. */
 const WRAP_Z: Record<SurfaceTexture["name"], THREE.Wrapping> = {
@@ -42,7 +52,7 @@ export class World {
   constructor(scene: THREE.Scene, scenario: Scenario = createScenario()) {
     this.scenario = scenario;
 
-    this.group.add(this.#createBaseGround());
+    this.group.add(this.#createBaseGround(), this.#createSand());
     this.group.add(this.#createPlatforms(scenario.platforms));
     this.group.add(this.#createSurfaces(scenario.surfaces));
     this.setTexture("cobblestone", createProceduralTexture(createCobblestonePixels));
@@ -70,7 +80,7 @@ export class World {
   }
 
   groundHeightAt(x: number, z: number): number {
-    return groundHeightAt(this.scenario.platforms, x, z);
+    return groundHeightAt(this.scenario, x, z);
   }
 
   /**
@@ -117,7 +127,7 @@ export class World {
   #createBaseGround(): THREE.Mesh {
     const { minX, maxX, maxZ } = this.scenario.bounds;
     return this.#createSurface(
-      { minX: minX - 30, maxX: maxX + 30, minZ: this.scenario.bounds.minZ, maxZ: maxZ + 30 },
+      { minX: minX - VISUAL_MARGIN, maxX: maxX + VISUAL_MARGIN, minZ: this.scenario.beach.backZ, maxZ: maxZ + VISUAL_MARGIN },
       COLORS.asphalt,
       0
     );
@@ -162,6 +172,59 @@ export class World {
     }
 
     return group;
+  }
+
+  /**
+   * The sand as a grid following the beach's slope, colored by zone through
+   * vertex colors with the grain texture on top, and running on under the sea.
+   */
+  #createSand(): THREE.Mesh {
+    const { beach, bounds } = this.scenario;
+    const minX = bounds.minX - VISUAL_MARGIN;
+    const columns = Math.ceil((bounds.maxX - bounds.minX + 2 * VISUAL_MARGIN) / SAND_STEP_X);
+    const rows = Math.ceil((beach.backZ - beach.shorelineZ + SAND_UNDERWATER) / SAND_STEP_Z);
+
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const color = new THREE.Color();
+
+    for (let row = 0; row <= rows; row++) {
+      const z = beach.backZ - row * SAND_STEP_Z;
+      for (let column = 0; column <= columns; column++) {
+        const x = minX + column * SAND_STEP_X;
+        positions.push(x, beachHeightAt(beach, z), z);
+        uvs.push(x / SAND_TILE, z / SAND_TILE);
+        // Zone colors are sRGB; vertex colors are blended in linear space.
+        const [r, g, b] = sandColorAt(beach, x, z);
+        color.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+        colors.push(color.r, color.g, color.b);
+      }
+    }
+
+    const width = columns + 1;
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const a = row * width + column;
+        // Rows run toward the sea (-Z), so this winding faces up.
+        indices.push(a, a + 1, a + width, a + 1, a + width + 1, a + width);
+      }
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+
+    const grain = createProceduralTexture(createSandPixels);
+    grain.wrapS = THREE.RepeatWrapping;
+    grain.wrapT = THREE.RepeatWrapping;
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: grain, vertexColors: true }));
+    mesh.receiveShadow = true;
+    return mesh;
   }
 
   /** Boxes for the raised ground; their sides are the curbs, surfaces cover their tops. */
@@ -234,11 +297,13 @@ export class World {
     group.add(this.palms.group);
 
     for (const { x, z, color } of this.scenario.umbrellas) {
+      const ground = this.groundHeightAt(x, z);
+
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 4), this.#material(COLORS.kiosk));
-      pole.position.set(x, 1.1, z);
+      pole.position.set(x, ground + 1.1, z);
 
       const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.3, 0.6, 8), this.#material(color));
-      canopy.position.set(x, 2.3, z);
+      canopy.position.set(x, ground + 2.3, z);
       canopy.castShadow = true;
 
       group.add(pole, canopy);
