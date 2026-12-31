@@ -1,7 +1,13 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { AABB } from "./collision.ts";
-import { COLORS, createScenario, type Scenario, type Surface } from "./scenario.ts";
+import {
+  COLORS,
+  createScenario,
+  type Scenario,
+  type Surface,
+  type SurfaceTexture,
+} from "./scenario.ts";
 
 /** Offset of the sun from the point it lights, so shadows fall the same way everywhere. */
 const SUN_OFFSET = new THREE.Vector3(15, 30, 10);
@@ -14,6 +20,8 @@ export class World {
 
   // Many meshes share a color, so they share one material too.
   readonly #materials = new Map<number, THREE.MeshStandardMaterial>();
+  // Textured surfaces get their own material, which shows its color until setTexture.
+  readonly #texturedMaterials = new Map<SurfaceTexture["name"], THREE.MeshStandardMaterial>();
 
   constructor(scene: THREE.Scene, scenario: Scenario = createScenario()) {
     this.scenario = scenario;
@@ -49,6 +57,23 @@ export class World {
     this.sun.target.position.copy(position);
   }
 
+  /** Applies a loaded image to every surface using it, tiled as the scenario says. */
+  setTexture(name: SurfaceTexture["name"], texture: THREE.Texture): void {
+    const material = this.#texturedMaterials.get(name);
+    if (!material) return;
+
+    // Tiles repeat along X only; clamping Z keeps the strip edges from bleeding.
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8; // the renderer clamps it to what the GPU supports
+    texture.needsUpdate = true;
+
+    material.map = texture;
+    material.color.set(0xffffff);
+    material.needsUpdate = true;
+  }
+
   #material(color: number): THREE.MeshStandardMaterial {
     let material = this.#materials.get(color);
     if (!material) {
@@ -68,16 +93,26 @@ export class World {
     );
   }
 
+  #texturedMaterial(name: SurfaceTexture["name"], color: number): THREE.MeshStandardMaterial {
+    let material = this.#texturedMaterials.get(name);
+    if (!material) {
+      material = new THREE.MeshStandardMaterial({ color });
+      this.#texturedMaterials.set(name, material);
+    }
+    return material;
+  }
+
   /**
-   * Merges surfaces that share a color and elevation into one mesh, so the
-   * hundreds of sidewalk pattern tiles cost a single draw call.
+   * Merges surfaces that share a color, elevation and texture into one mesh,
+   * so the many lane markings cost a single draw call.
    */
   #createSurfaces(surfaces: readonly Surface[]): THREE.Group {
-    const byLayer = new Map<string, { color: number; geometries: THREE.BufferGeometry[] }>();
+    const byLayer = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[] }>();
 
-    for (const { rect, color, elevation } of surfaces) {
-      const key = `${color}:${elevation}`;
-      const layer = byLayer.get(key) ?? { color, geometries: [] };
+    for (const { rect, color, elevation, texture } of surfaces) {
+      const key = `${color}:${elevation}:${texture?.name ?? ""}`;
+      const material = texture ? this.#texturedMaterial(texture.name, color) : this.#material(color);
+      const layer = byLayer.get(key) ?? { material, geometries: [] };
       byLayer.set(key, layer);
 
       const width = rect.maxX - rect.minX;
@@ -85,12 +120,13 @@ export class World {
       const geometry = new THREE.PlaneGeometry(width, depth);
       geometry.rotateX(-Math.PI / 2);
       geometry.translate(rect.minX + width / 2, elevation, rect.minZ + depth / 2);
+      if (texture) setTileUVs(geometry, rect, texture);
       layer.geometries.push(geometry);
     }
 
     const group = new THREE.Group();
-    for (const { color, geometries } of byLayer.values()) {
-      const mesh = new THREE.Mesh(mergeGeometries(geometries), this.#material(color));
+    for (const { material, geometries } of byLayer.values()) {
+      const mesh = new THREE.Mesh(mergeGeometries(geometries), material);
       mesh.receiveShadow = true;
       group.add(mesh);
     }
@@ -188,4 +224,15 @@ export class World {
 
     return sun;
   }
+}
+
+/** UVs from world X/Z, so the image keeps its size however large the surface is. */
+function setTileUVs(geometry: THREE.BufferGeometry, rect: AABB, texture: SurfaceTexture): void {
+  const position = geometry.getAttribute("position");
+  const uv = geometry.getAttribute("uv");
+
+  for (let i = 0; i < position.count; i++) {
+    uv.setXY(i, position.getX(i) / texture.tileWidth, (position.getZ(i) - rect.minZ) / texture.tileDepth);
+  }
+  uv.needsUpdate = true;
 }

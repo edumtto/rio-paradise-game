@@ -4,6 +4,7 @@ import { World } from "./World.ts";
 import { COLORS } from "./scenario.ts";
 import { Character } from "./Character.ts";
 import { InputController } from "./InputController.ts";
+import sidewalkTextureUrl from "../../assets/sidewalk.png";
 
 export class Game {
   readonly clock: THREE.Clock;
@@ -32,11 +33,22 @@ export class Game {
     this.renderer = this.#createRenderer(container);
 
     this.world = new World(this.scene);
+    this.#loadSidewalkTexture();
     this.character = new Character(this.scene, this.world.spawn);
     this.#loadCharacterModel();
     this.input = new InputController();
 
     window.addEventListener("resize", () => this.#onResize());
+  }
+
+  /** The sidewalk keeps its plain color if the texture fails to load. */
+  async #loadSidewalkTexture(): Promise<void> {
+    try {
+      const texture = await new THREE.TextureLoader().loadAsync(sidewalkTextureUrl);
+      this.world.setTexture("beachSidewalk", texture);
+    } catch (error) {
+      console.error("Could not load the sidewalk texture, keeping the plain color.", error);
+    }
   }
 
   /** Swaps the placeholder for the rigged model; the game stays playable if it fails. */

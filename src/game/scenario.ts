@@ -6,11 +6,22 @@ import { boxAround, overlaps, type AABB } from "./collision.ts";
 // Along the Z axis, from the sea (negative Z) to the city (positive Z):
 //   ocean | sand | beach sidewalk | avenue | blocks of buildings split by streets
 
+/**
+ * Image tiled across a surface in world space. `color` is shown until it loads.
+ * Tiles start at the surface's min Z edge.
+ */
+export interface SurfaceTexture {
+  name: "beachSidewalk";
+  tileWidth: number;
+  tileDepth: number;
+}
+
 /** Flat ground patch drawn slightly above the base ground. */
 export interface Surface {
   rect: AABB;
   color: number;
   elevation: number;
+  texture?: SurfaceTexture;
 }
 
 export interface BuildingSpec {
@@ -60,7 +71,6 @@ export const COLORS = {
   foam: 0xf2f7f7,
   sand: 0xead59e,
   beachSidewalk: 0xf2efe6,
-  sidewalkPattern: 0x3a3a3a,
   asphalt: 0x4a4a4f,
   laneMarking: 0xf2c230,
   blockSidewalk: 0xbdbab3,
@@ -84,9 +94,11 @@ const LOTS_PER_BLOCK = { columns: 3, rows: 2 };
 const LOT_GAP = 0.6;
 
 const HALF_WIDTH = (BLOCK_COLUMNS * BLOCK_WIDTH + (BLOCK_COLUMNS - 1) * STREET_WIDTH) / 2;
-const SHORELINE_Z = -34;
-const SIDEWALK_MIN_Z = -16;
+const SHORELINE_Z = -40;
+const SIDEWALK_MIN_Z = -22;
 const AVENUE_MIN_Z = -10;
+/** Aspect ratio of `assets/sidewalk.png` (1161 x 750). */
+const SIDEWALK_TEXTURE_ASPECT = 1161 / 750;
 const CITY_MIN_Z = 0;
 const CITY_MAX_Z = CITY_MIN_Z + BLOCK_ROWS * (BLOCK_DEPTH + STREET_WIDTH);
 
@@ -129,10 +141,19 @@ function createBeachSurfaces(): Surface[] {
     { rect: strip(SHORELINE_Z - 5, SHORELINE_Z, 300), color: COLORS.shallowWater, elevation: 0.01 },
     { rect: strip(SHORELINE_Z - 0.8, SHORELINE_Z, 300), color: COLORS.foam, elevation: 0.02 },
     { rect: strip(SHORELINE_Z, SIDEWALK_MIN_Z), color: COLORS.sand, elevation: 0.01 },
-    { rect: strip(SIDEWALK_MIN_Z, AVENUE_MIN_Z), color: COLORS.beachSidewalk, elevation: 0.02 },
+    {
+      rect: strip(SIDEWALK_MIN_Z, AVENUE_MIN_Z),
+      color: COLORS.beachSidewalk,
+      elevation: 0.02,
+      // The image tiles left to right but not top to bottom, so one tile spans
+      // the whole depth of the sidewalk, keeps its proportions and repeats along it.
+      texture: {
+        name: "beachSidewalk",
+        tileWidth: (AVENUE_MIN_Z - SIDEWALK_MIN_Z) * SIDEWALK_TEXTURE_ASPECT,
+        tileDepth: AVENUE_MIN_Z - SIDEWALK_MIN_Z,
+      },
+    },
   ];
-
-  surfaces.push(...createWavePattern());
 
   // Dashed center line of the avenue.
   const avenueCenterZ = (AVENUE_MIN_Z + CITY_MIN_Z) / 2;
@@ -142,36 +163,6 @@ function createBeachSurfaces(): Surface[] {
       color: COLORS.laneMarking,
       elevation: 0.02,
     });
-  }
-
-  return surfaces;
-}
-
-/**
- * Wavy dark bands across the beach sidewalk, like its classic mosaic. Built from
- * thin columns whose bands shift with a sine, so it stays plain rectangles.
- */
-function createWavePattern(): Surface[] {
-  const columnWidth = 0.5;
-  const bandPeriod = 3; // one dark and one light band
-  const amplitude = 0.9;
-  const frequency = 0.45;
-  const surfaces: Surface[] = [];
-
-  for (let x = -VISUAL_HALF_WIDTH; x < VISUAL_HALF_WIDTH; x += columnWidth) {
-    const offset = amplitude * Math.sin((x + columnWidth / 2) * frequency);
-
-    for (let bandZ = SIDEWALK_MIN_Z - bandPeriod; bandZ < AVENUE_MIN_Z; bandZ += bandPeriod) {
-      const minZ = Math.max(bandZ + offset, SIDEWALK_MIN_Z);
-      const maxZ = Math.min(bandZ + offset + bandPeriod / 2, AVENUE_MIN_Z);
-      if (maxZ <= minZ) continue;
-
-      surfaces.push({
-        rect: { minX: x, maxX: x + columnWidth, minZ, maxZ },
-        color: COLORS.sidewalkPattern,
-        elevation: 0.03,
-      });
-    }
   }
 
   return surfaces;
