@@ -549,3 +549,94 @@ export function createKioskSignPixels({ size = 256, seed = 23 }: KioskTextureOpt
 
   return pixels;
 }
+
+const CABINET_WOOD: RGB = [150, 104, 66];
+const CABINET_WOOD_DARK: RGB = [110, 74, 46];
+const CABINET_GAP: RGB = [52, 40, 32];
+const CABINET_HANDLE: RGB = [205, 205, 200];
+const SHELF_BACK: RGB = [70, 58, 50];
+const SHELF_BOARD: RGB = [186, 150, 110];
+const PRODUCT_COLORS: readonly RGB[] = [
+  [40, 120, 60], // green bottles
+  [150, 80, 30], // brown bottles
+  [220, 50, 45],
+  [245, 200, 50],
+  [50, 110, 200],
+  [240, 240, 235],
+  [240, 130, 40],
+];
+/** Cabinet doors and shelf compartments around the inside. */
+const CABINET_DOORS = 12;
+const SHELF_COMPARTMENTS = 12;
+/** The doors fill the bottom of the wall, two rows of open shelves the rest. */
+const DOORS_TOP = 0.45;
+const SHELF_ROWS = 2;
+
+/**
+ * The inside of a kiosk's round counter, unrolled: U runs around it and V up
+ * it. Wooden cabinet doors with handles below; above them, open shelves split
+ * into compartments, stocked with bottles, cans and boxes.
+ */
+export function createKioskCabinetPixels({ size = 256, seed = 29 }: KioskTextureOptions = {}): Uint8Array {
+  const random = createRandom(seed);
+  const grain = { cells: 16, grid: Array.from({ length: 256 }, random) };
+  // What stands in each compartment: a kind of product, a color and how many fit.
+  const compartments = Array.from({ length: SHELF_COMPARTMENTS * SHELF_ROWS }, () => ({
+    kind: Math.floor(random() * 3), // 0: bottles, 1: cans, 2: boxes
+    color: PRODUCT_COLORS[Math.floor(random() * PRODUCT_COLORS.length)]!,
+    count: 3 + Math.floor(random() * 3),
+  }));
+  const pixels = new Uint8Array(size * size * 4);
+
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const u = (px + 0.5) / size;
+      const v = (py + 0.5) / size;
+      let color: RGB;
+
+      if (v < DOORS_TOP) {
+        const door = (u * CABINET_DOORS) % 1;
+        const up = v / DOORS_TOP;
+        color = mix(CABINET_WOOD_DARK, CABINET_WOOD, valueNoise(grain.grid, grain.cells, (u * 3) % 1, up));
+        // Gaps between doors, a plinth at the floor and a rail under the shelves.
+        if (door < 0.04 || door > 0.96 || up < 0.06 || up > 0.95) color = CABINET_GAP;
+        else if (Math.abs(door - 0.85) < 0.025 && Math.abs(up - 0.7) < 0.1) color = CABINET_HANDLE;
+      } else {
+        const shelf = (v - DOORS_TOP) / (1 - DOORS_TOP);
+        const row = Math.min(SHELF_ROWS - 1, Math.floor(shelf * SHELF_ROWS));
+        const inRow = shelf * SHELF_ROWS - row; // 0 at the shelf board, 1 under the next
+        const slot = Math.floor(u * SHELF_COMPARTMENTS);
+        const across = u * SHELF_COMPARTMENTS - slot;
+        const { kind, color: product, count } = compartments[row * SHELF_COMPARTMENTS + slot]!;
+        color = SHELF_BACK;
+
+        // Products stand side by side on the board.
+        const item = Math.floor(across * count);
+        const inItem = across * count - item;
+        const centered = Math.abs(inItem - 0.5) * 2;
+        if (kind === 0) {
+          // Bottles: a body, a narrower neck and a light cap.
+          if (inRow < 0.5 && centered < 0.6) color = product;
+          else if (inRow < 0.68 && centered < 0.25) color = product;
+          else if (inRow < 0.74 && centered < 0.25) color = CABINET_HANDLE;
+        } else if (kind === 1) {
+          // Cans: short, with a bright band.
+          if (inRow < 0.38 && centered < 0.7) color = Math.abs(inRow - 0.2) < 0.06 ? CABINET_HANDLE : product;
+        } else if (inRow < 0.6 && centered < 0.85) {
+          // Boxes, stacked.
+          color = Math.abs(inRow - 0.3) < 0.02 ? mix(product, CABINET_GAP, 0.5) : product;
+        }
+
+        // Shelf boards and the dividers between compartments.
+        if (inRow < 0.06 || across < 0.03 || across > 0.97) color = SHELF_BOARD;
+      }
+
+      const noise = 1 + (random() - 0.5) * 0.06;
+      const offset = (py * size + px) * 4;
+      for (let i = 0; i < 3; i++) pixels[offset + i] = Math.min(255, Math.max(0, color[i]! * noise));
+      pixels[offset + 3] = 255;
+    }
+  }
+
+  return pixels;
+}

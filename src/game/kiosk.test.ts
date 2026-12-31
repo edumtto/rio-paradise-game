@@ -34,6 +34,24 @@ describe("createKioskParts", () => {
     expect(lantern.min.y).toBeGreaterThan(roof.max.y);
   });
 
+  it("leaves the inside open: nothing stands within the counter, and the glass top is only a rim", () => {
+    expect(Object.keys(parts)).not.toContain("core");
+    const position = parts.countertop.getAttribute("position");
+    for (let i = 0; i < position.count; i++) {
+      expect(Math.hypot(position.getX(i), position.getZ(i))).toBeGreaterThan(0.8);
+    }
+  });
+
+  it("lines the inside of the counter with cabinets, just within its outer face", () => {
+    const cabinets = bounds(parts.cabinets);
+    const counter = bounds(parts.counter);
+
+    expect(cabinets.max.x).toBeLessThan(KIOSK_RADIUS);
+    expect(cabinets.max.x).toBeGreaterThan(KIOSK_RADIUS - 0.15);
+    expect(cabinets.min.y).toBeCloseTo(counter.min.y);
+    expect(cabinets.max.y).toBeCloseTo(counter.max.y);
+  });
+
   it("holds the sign band and roof above head height", () => {
     expect(bounds(parts.sign).min.y).toBeGreaterThan(2);
     expect(bounds(parts.trim).min.y).toBeGreaterThan(2.5);
@@ -55,6 +73,20 @@ describe("Kiosks", () => {
       expect(collider.maxX - x).toBeGreaterThanOrEqual(KIOSK_RADIUS);
       expect(z - collider.minZ).toBeGreaterThanOrEqual(KIOSK_RADIUS);
     });
+  });
+
+  it("shows the cabinets from inside, and tops the counter with solid glass", () => {
+    const kiosks = new Kiosks(scenario.kiosks.slice(0, 1), () => 0);
+    const materials = kiosks.group.children[0]!.children.map((m) => (m as THREE.Mesh).material as THREE.MeshStandardMaterial);
+    const parts = createKioskParts();
+    const meshes = kiosks.group.children[0]!.children as THREE.Mesh[];
+    const cabinets = meshes.find((m) => m.geometry.getAttribute("position").count === parts.cabinets.getAttribute("position").count && (m.material as THREE.Material).side === THREE.BackSide);
+    const countertop = meshes.find((m) => m.geometry.type === "RingGeometry")!;
+
+    expect(cabinets).toBeDefined();
+    expect((cabinets!.material as THREE.MeshStandardMaterial).map).toBeInstanceOf(THREE.DataTexture);
+    expect((countertop.material as THREE.Material).transparent).toBe(false);
+    expect(materials.filter((m) => m.transparent)).toHaveLength(0);
   });
 
   it("colors each roof's trim with its spec's color", () => {

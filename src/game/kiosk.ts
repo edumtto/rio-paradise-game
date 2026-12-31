@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { boxBlocks, type Occluder } from "./occlusion.ts";
-import { createKioskCounterPixels, createKioskSignPixels } from "./proceduralTextures.ts";
+import { createKioskCabinetPixels, createKioskCounterPixels, createKioskSignPixels } from "./proceduralTextures.ts";
 import type { KioskSpec } from "./scenario.ts";
 import { createProceduralTexture } from "./textures.ts";
 
 // The kiosks along Copacabana's sidewalk: a round counter, white with wooden
-// stripes and a glass top, around a kitchen; a ring of menu boards above it;
+// stripes and a glass top, with cabinets and stocked shelves around the inside; a ring of menu boards above it;
 // and a wide square roof on slim posts, white with colored ridges and trim,
 // topped with a small raised lantern.
 
@@ -14,7 +14,10 @@ import { createProceduralTexture } from "./textures.ts";
 export const KIOSK_RADIUS = 1.3;
 const PAD_RADIUS = 1.8;
 const COUNTER_HEIGHT = 1.0;
-const CORE_RADIUS = 0.8;
+/** Inner edge of the glass countertop, which runs around the counter and leaves the inside open. */
+const COUNTERTOP_INNER_RADIUS = 0.9;
+/** The cabinets and shelves line the counter's inside, this far in from its outer face. */
+const CABINET_RADIUS = KIOSK_RADIUS - 0.08;
 const SIGN_RADIUS = 1.5;
 const SIGN_BOTTOM = 2.25;
 const SIGN_HEIGHT = 0.45;
@@ -31,11 +34,9 @@ const SEGMENTS = 32;
 
 const COLORS = {
   pad: 0xd9d6cf,
-  glass: 0xbfe3e6,
-  core: 0x6a6c70,
+  glass: 0x9fc9c8,
   metal: 0xd8d8d0,
   roof: 0xf4f4f0,
-  coconut: 0x6fa83a,
 } as const;
 
 /** A square pyramid with its base corners at (±halfWidth, 0, ±halfWidth), peaking at `rise`. */
@@ -60,10 +61,10 @@ interface KioskParts {
   pad: THREE.BufferGeometry;
   counter: THREE.BufferGeometry;
   countertop: THREE.BufferGeometry;
-  core: THREE.BufferGeometry;
+  /** Cabinets and shelves around the inside of the counter, facing in. */
+  cabinets: THREE.BufferGeometry;
   sign: THREE.BufferGeometry;
   post: THREE.BufferGeometry;
-  coconut: THREE.BufferGeometry;
   roof: THREE.BufferGeometry;
   /** Ridges down the roof's corners, trim around its edge and the lantern's riser. */
   trim: THREE.BufferGeometry;
@@ -77,10 +78,6 @@ export function createKioskParts(): KioskParts {
 
   const sign = new THREE.CylinderGeometry(SIGN_RADIUS, SIGN_RADIUS, SIGN_HEIGHT, SEGMENTS, 1, true);
   sign.translate(0, SIGN_BOTTOM + SIGN_HEIGHT / 2, 0);
-
-  const coconuts = [0.4, 1.9, 3.6].map((angle) =>
-    new THREE.SphereGeometry(0.09, 8, 6).translate(Math.cos(angle) * 1.15, COUNTER_HEIGHT + 0.16, Math.sin(angle) * 1.15)
-  );
 
   const roof = squarePyramid(ROOF_HALF_WIDTH, ROOF_RISE).translate(0, EAVE_HEIGHT, 0);
   const peak = new THREE.Vector3(0, EAVE_HEIGHT + ROOF_RISE, 0);
@@ -107,23 +104,20 @@ export function createKioskParts(): KioskParts {
   return {
     pad: new THREE.CylinderGeometry(PAD_RADIUS, PAD_RADIUS, 0.04, SEGMENTS).translate(0, 0.02, 0),
     counter,
-    countertop: new THREE.CylinderGeometry(KIOSK_RADIUS + 0.12, KIOSK_RADIUS + 0.12, 0.05, SEGMENTS).translate(
+    cabinets: new THREE.CylinderGeometry(CABINET_RADIUS, CABINET_RADIUS, COUNTER_HEIGHT, SEGMENTS, 1, true).translate(
       0,
-      COUNTER_HEIGHT + 0.065,
+      COUNTER_HEIGHT / 2 + 0.04,
       0
     ),
-    core: new THREE.CylinderGeometry(CORE_RADIUS, CORE_RADIUS, SIGN_BOTTOM - COUNTER_HEIGHT, 24).translate(
-      0,
-      (COUNTER_HEIGHT + SIGN_BOTTOM) / 2,
-      0
-    ),
+    countertop: new THREE.RingGeometry(COUNTERTOP_INNER_RADIUS, KIOSK_RADIUS + 0.12, SEGMENTS)
+      .rotateX(-Math.PI / 2)
+      .translate(0, COUNTER_HEIGHT + 0.05, 0),
     sign,
     post: new THREE.CylinderGeometry(0.04, 0.04, EAVE_HEIGHT - COUNTER_HEIGHT, 6).translate(
       0,
       (COUNTER_HEIGHT + EAVE_HEIGHT) / 2,
       0
     ),
-    coconut: mergeGeometries(coconuts)!,
     roof,
     trim,
     lantern: squarePyramid(LANTERN_HALF_WIDTH + 0.08, LANTERN_RISE).translate(0, riserTop, 0),
@@ -142,20 +136,22 @@ export class Kiosks {
   constructor(specs: readonly KioskSpec[], groundHeight: (x: number, z: number) => number) {
     const parts = createKioskParts();
     const material = (color: number) => new THREE.MeshStandardMaterial({ color });
-    const textured = (texture: THREE.Texture) => new THREE.MeshStandardMaterial({ map: texture });
+    // The sign band is an open ring, so its inner face shows inside the kiosk.
+    const textured = (texture: THREE.Texture, side: THREE.Side) => new THREE.MeshStandardMaterial({ map: texture, side });
     const shared = {
       pad: material(COLORS.pad),
-      counter: textured(createProceduralTexture(createKioskCounterPixels, 128)),
+      counter: textured(createProceduralTexture(createKioskCounterPixels, 128), THREE.FrontSide),
+      // Solid, polished glass: glossy but not see-through.
       countertop: new THREE.MeshStandardMaterial({
         color: COLORS.glass,
-        transparent: true,
-        opacity: 0.6,
-        roughness: 0.1,
+        roughness: 0.08,
+        metalness: 0.2,
+        side: THREE.DoubleSide,
       }),
-      core: material(COLORS.core),
-      sign: textured(createProceduralTexture(createKioskSignPixels)),
+      // Seen from inside the counter, so the cylinder's back faces are the ones drawn.
+      cabinets: textured(createProceduralTexture(createKioskCabinetPixels), THREE.BackSide),
+      sign: textured(createProceduralTexture(createKioskSignPixels), THREE.DoubleSide),
       metal: new THREE.MeshStandardMaterial({ color: COLORS.metal, metalness: 0.4, roughness: 0.5 }),
-      coconut: material(COLORS.coconut),
     };
 
     for (const { x, z, roofColor } of specs) {
@@ -173,9 +169,8 @@ export class Kiosks {
       add(parts.pad, shared.pad).castShadow = false;
       add(parts.counter, shared.counter);
       add(parts.countertop, shared.countertop).castShadow = false;
-      add(parts.core, shared.core);
+      add(parts.cabinets, shared.cabinets);
       add(parts.sign, shared.sign);
-      add(parts.coconut, shared.coconut);
       for (let i = 0; i < 4; i++) {
         const angle = Math.PI / 4 + (i * Math.PI) / 2;
         add(parts.post, shared.metal).position.set(Math.cos(angle) * POST_RADIUS, 0, Math.sin(angle) * POST_RADIUS);

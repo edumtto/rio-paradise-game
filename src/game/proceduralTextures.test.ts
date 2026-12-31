@@ -6,6 +6,7 @@ import {
   createCementPixels,
   createCobblestonePixels,
   createFrondPixels,
+  createKioskCabinetPixels,
   createKioskCounterPixels,
   createKioskSignPixels,
   createSandPixels,
@@ -219,5 +220,28 @@ describe("createKioskSignPixels", () => {
     expect(brightness(pixels, 20, SIZE - 2)).toBeLessThan(60);
     // Boards differ in color around the band.
     expect(columnDifference(pixels, 5, 5 + Math.round(SIZE / 6))).toBeGreaterThan(20);
+  });
+});
+
+describe("createKioskCabinetPixels", () => {
+  const pixels = createKioskCabinetPixels({ size: SIZE });
+  const color = (x: number, y: number) => Array.from(pixels.slice((y * SIZE + x) * 4, (y * SIZE + x) * 4 + 3));
+
+  it("puts wooden cabinet doors along the bottom", () => {
+    // Middle of a door, a quarter of the way up: brownish wood.
+    const [r, g, b] = color(Math.round(SIZE / 24), Math.round(SIZE * 0.25));
+    expect(r!).toBeGreaterThan(b! + 30);
+    expect(r!).toBeGreaterThan(g!);
+  });
+
+  it("stocks the shelves above with products in many colors", () => {
+    const colors = new Set<string>();
+    for (let y = Math.round(SIZE * 0.5); y < SIZE; y++) {
+      for (let x = 0; x < SIZE; x++) {
+        const [r, g, b] = color(x, y);
+        colors.add([r! >> 5, g! >> 5, b! >> 5].join());
+      }
+    }
+    expect(colors.size).toBeGreaterThan(8);
   });
 });
