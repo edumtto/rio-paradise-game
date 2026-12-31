@@ -117,4 +117,27 @@ describe("World", () => {
       expect(uv.getY(i)).toBeCloseTo(position.getX(i) - surface.rect.minX);
     }
   });
+
+  it("fades a building that hides the character from the camera, and only that one", () => {
+    const world = new World(new THREE.Scene());
+    const building = world.scenario.buildings[0]!;
+    const materialOf = ({ x, z }: { x: number; z: number }) =>
+      (world.group.getObjectsByProperty("type", "Mesh") as THREE.Mesh[]).find(
+        (m) => m.position.x === x && m.position.z === z && m.geometry instanceof THREE.BoxGeometry
+      )!.material as THREE.MeshStandardMaterial;
+
+    // Character just behind the building (toward the sea), camera high in front of it.
+    const target = new THREE.Vector3(building.x, 1, building.z - building.depth / 2 - 1);
+    const eye = new THREE.Vector3(building.x, 3, building.z + building.depth / 2 + 3);
+
+    for (let i = 0; i < 60; i++) world.fadeOccluders(eye, target, 1 / 60);
+    expect(materialOf(building).opacity).toBeLessThan(0.5);
+    expect(materialOf(building).transparent).toBe(true);
+    expect(materialOf(world.scenario.buildings.at(-1)!).opacity).toBe(1);
+
+    const clear = new THREE.Vector3(target.x, 10, target.z - 5);
+    for (let i = 0; i < 60; i++) world.fadeOccluders(clear, target, 1 / 60);
+    expect(materialOf(building).opacity).toBe(1);
+    expect(materialOf(building).transparent).toBe(false);
+  });
 });

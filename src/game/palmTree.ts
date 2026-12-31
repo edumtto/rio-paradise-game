@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createBarkPixels, createFrondPixels } from "./proceduralTextures.ts";
+import { sphereBlocks, type Occluder } from "./occlusion.ts";
 import { createRandom } from "./random.ts";
 import type { PalmSpec } from "./scenario.ts";
 import { createProceduralTexture } from "./textures.ts";
@@ -26,8 +27,6 @@ const BARK_TILE_LENGTH = 1;
 
 const FROND_SEGMENTS = 12;
 const COCONUT_COLOR = 0x6b5a2a;
-/** Texture alpha below which frond pixels are cut away. */
-const FROND_ALPHA_TEST = 0.5;
 
 /** One frond: where it points, how long it is and how it bends and hangs. */
 interface FrondShape {
@@ -254,32 +253,23 @@ function createCoconuts(random: () => number, top: THREE.Vector3): THREE.BufferG
 function createFrondMaterial(palette: "green" | "dry"): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     map: createProceduralTexture((options) => createFrondPixels({ ...options, palette })),
-    alphaTest: FROND_ALPHA_TEST,
+    alphaTest: 0.5,
     side: THREE.DoubleSide,
   });
 }
 
-/** Opacity of a crown hiding the character, and how fast crowns fade (per second). */
-const FADED_OPACITY = 0.25;
-const FADE_SPEED = 6;
 /** Share of a crown's bounding radius that counts as blocking the view. */
 const OCCLUDING_RADIUS = 0.7;
 
-interface Palm {
-  /** Crown materials of this palm alone, so it can fade without the others. */
-  crownMaterials: THREE.MeshStandardMaterial[];
-  crownCenter: THREE.Vector3;
-  crownRadius: number;
-}
-
 /**
  * Meshes for every palm, standing on the ground height under it. Shapes and
- * textures are shared between palms. Crowns between the camera and the
- * character fade out, so tall palms never hide the player.
+ * textures are shared between palms. Each crown is an occluder (see
+ * occlusion.ts), so tall palms never hide the player.
  */
 export class PalmTrees {
   readonly group = new THREE.Group();
-  readonly #palms: Palm[] = [];
+  /** One per palm: its crown, which fades while it hides the character. */
+  readonly occluders: Occluder[] = [];
 
   constructor(specs: readonly PalmSpec[], groundHeight: (x: number, z: number) => number) {
     const variants = Array.from({ length: VARIANT_COUNT }, (_, i) => createPalmGeometry(i + 1));
@@ -318,36 +308,10 @@ export class PalmTrees {
 
       fronds.computeBoundingSphere();
       const sphere = fronds.boundingSphere!;
-      this.#palms.push({
-        crownMaterials,
-        crownCenter: root.localToWorld(sphere.center.clone()),
-        crownRadius: sphere.radius * root.scale.x,
+      this.occluders.push({
+        materials: crownMaterials,
+        blocks: sphereBlocks(root.localToWorld(sphere.center.clone()), sphere.radius * root.scale.x * OCCLUDING_RADIUS),
       });
     });
-  }
-
-  /** Fades crowns that block the line of sight from `eye` to `target`, and restores the rest. */
-  fadeOccluders(eye: THREE.Vector3, target: THREE.Vector3, delta: number): void {
-    const sight = new THREE.Line3(eye, target);
-    const closest = new THREE.Vector3();
-    const step = Math.min(1, FADE_SPEED * delta);
-
-    for (const { crownMaterials, crownCenter, crownRadius } of this.#palms) {
-      sight.closestPointToPoint(crownCenter, true, closest);
-      const blocking = closest.distanceTo(crownCenter) < crownRadius * OCCLUDING_RADIUS;
-      const goal = blocking ? FADED_OPACITY : 1;
-
-      for (const material of crownMaterials) {
-        material.opacity += (goal - material.opacity) * step;
-        if (Math.abs(goal - material.opacity) < 0.01) material.opacity = goal;
-        // Alpha test runs after opacity, so it scales too or faded leaflets vanish.
-        material.alphaTest = FROND_ALPHA_TEST * material.opacity;
-        const transparent = material.opacity < 1;
-        if (material.transparent !== transparent) {
-          material.transparent = transparent;
-          material.needsUpdate = true;
-        }
-      }
-    }
   }
 }

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { fadeOccluders } from "./occlusion.ts";
 import { createPalmGeometry, PALM_TRUNK_HEIGHT, PalmTrees } from "./palmTree.ts";
 
 function bounds(geometry: THREE.BufferGeometry): THREE.Box3 {
@@ -127,7 +128,7 @@ describe("PalmTrees", () => {
     const eye = new THREE.Vector3(specs[0]!.x, crownTop + 1, specs[0]!.z + 6);
     const target = new THREE.Vector3(specs[0]!.x, 1, specs[0]!.z - 6);
 
-    for (let i = 0; i < 60; i++) palms.fadeOccluders(eye, target, 1 / 60);
+    for (let i = 0; i < 60; i++) fadeOccluders(palms.occluders, eye, target, 1 / 60);
     expect(opacity(0)).toBeLessThan(0.5);
     expect(opacity(1)).toBe(1);
     // Faded leaflets must still pass the alpha test (texture alpha 1 times opacity).
@@ -135,7 +136,7 @@ describe("PalmTrees", () => {
     expect(faded.alphaTest).toBeLessThan(faded.opacity);
 
     const clearView = new THREE.Vector3(-30, 1, 20);
-    for (let i = 0; i < 60; i++) palms.fadeOccluders(clearView, target.clone().setX(-30), 1 / 60);
+    for (let i = 0; i < 60; i++) fadeOccluders(palms.occluders, clearView, target.clone().setX(-30), 1 / 60);
     expect(opacity(0)).toBe(1);
   });
 });

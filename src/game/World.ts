@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createCementPixels, createCobblestonePixels } from "./proceduralTextures.ts";
+import { boxBlocks, fadeOccluders, type Occluder } from "./occlusion.ts";
 import { PalmTrees } from "./palmTree.ts";
 import { createProceduralTexture } from "./textures.ts";
 import type { AABB } from "./collision.ts";
@@ -30,6 +31,8 @@ export class World {
   readonly scenario: Scenario;
   readonly sun: THREE.DirectionalLight;
   readonly palms: PalmTrees;
+  /** Buildings and palm crowns, which fade while they hide the character. */
+  readonly #occluders: Occluder[] = [];
 
   // Many meshes share a color, so they share one material too.
   readonly #materials = new Map<number, THREE.MeshStandardMaterial>();
@@ -45,6 +48,7 @@ export class World {
     this.setTexture("cobblestone", createProceduralTexture(createCobblestonePixels));
     this.setTexture("cement", createProceduralTexture(createCementPixels));
     this.palms = new PalmTrees(scenario.palms, (x, z) => this.groundHeightAt(x, z));
+    this.#occluders.push(...this.palms.occluders);
     this.group.add(this.#createBuildings(), this.#createBeachProps());
 
     this.sun = this.#createSun();
@@ -73,9 +77,9 @@ export class World {
    * Keeps the sun's shadow camera centered on a point (usually the character),
    * so a small, sharp shadow map is enough for a large world.
    */
-  /** Fades whatever hides the character from the camera, like a palm crown. */
+  /** Fades buildings and palm crowns that hide `target` from `eye`, and restores the rest. */
   fadeOccluders(eye: THREE.Vector3, target: THREE.Vector3, delta: number): void {
-    this.palms.fadeOccluders(eye, target, delta);
+    fadeOccluders(this.#occluders, eye, target, delta);
   }
 
   followTarget(position: THREE.Vector3): void {
@@ -204,10 +208,21 @@ export class World {
     const group = new THREE.Group();
 
     for (const { x, z, width, depth, height, color } of this.scenario.buildings) {
-      // Buildings stand on the raised block around them.
-      const mesh = this.#createBox(width, height, depth, color);
-      mesh.position.set(x, this.groundHeightAt(x, z) + height / 2, z);
+      // Buildings stand on the raised block around them. Each has its own
+      // material so it can fade alone while it hides the character.
+      const ground = this.groundHeightAt(x, z);
+      const material = new THREE.MeshStandardMaterial({ color });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+      mesh.position.set(x, ground + height / 2, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       group.add(mesh);
+
+      const box = new THREE.Box3(
+        new THREE.Vector3(x - width / 2, ground, z - depth / 2),
+        new THREE.Vector3(x + width / 2, ground + height, z + depth / 2)
+      );
+      this.#occluders.push({ materials: [material], blocks: boxBlocks(box) });
     }
 
     return group;
