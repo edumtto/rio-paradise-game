@@ -124,6 +124,8 @@ const CURB_SEAM_WIDTH = 0.01;
 const MOSAIC_MIN_Z = SIDEWALK_MIN_Z + CURB_WIDTH;
 const MOSAIC_MAX_Z = SIDEWALK_MAX_Z - CURB_WIDTH;
 const SHORELINE_Z = SIDEWALK_MIN_Z - 36;
+/** How far the character can wade out past the shoreline (about knee deep). */
+const WADE_DISTANCE = 3;
 /** How far the sand slopes down from the sidewalk to the water. */
 const BEACH_DROP = 1.8;
 /** Height of the sidewalk and median above the streets and sand. */
@@ -383,7 +385,7 @@ export function createScenario(seed = 2016): Scenario {
   }
 
   return {
-    bounds: { minX: -HALF_WIDTH, maxX: HALF_WIDTH, minZ: SHORELINE_Z, maxZ: CITY_MAX_Z },
+    bounds: { minX: -HALF_WIDTH, maxX: HALF_WIDTH, minZ: SHORELINE_Z - WADE_DISTANCE, maxZ: CITY_MAX_Z },
     spawn,
     surfaces,
     platforms: createPlatforms(blocks),

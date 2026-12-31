@@ -28,7 +28,9 @@ Blender is expected at `/Applications/Blender.app`; set `BLENDER=/path/to/blende
 - `src/game/World.ts` — turns the scenario into meshes and lights; the sun follows the character
 - `src/game/beach.ts` — the sand's slope and color zones (pure functions)
 - `src/game/surf.ts` — wave timing: breakers rolling in and the wash over the wet sand (pure)
-- `src/game/Sea.ts` — water mesh and shader; samples `surf.ts` into a texture every frame
+- `src/game/Sea.ts` — water mesh and shader; samples `surf.ts` into a texture every frame;
+  `covers(x, z)` tells whether the water reaches a point right now
+- `src/game/Splashes.ts` — droplets and foam rings at the character's footfalls in the water
 - `src/game/collision.ts` — `AABB` type and overlap helpers
 - `src/game/Character.ts` — player movement (Shift to run), collision, facing and Walk/Run/Idle animation.
   `root` is the ground-level anchor; the loaded model (or a placeholder box) sits inside it.

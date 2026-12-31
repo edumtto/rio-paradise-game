@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { beachHeightAt, waterLevel, type Beach } from "./beach.ts";
-import { SURF_WIDTH, maxReachZ, surfAt } from "./surf.ts";
+import { SURF_WIDTH, isUnderwater, maxReachZ, surfAt } from "./surf.ts";
 
 /** Rows of the water mesh far from the shore, as distances out to sea; it is flat there. */
 const OFFSHORE_ROWS = [200, 100, 50, 30, 20];
@@ -69,6 +69,16 @@ export class Sea {
     return this.#elapsed;
   }
 
+  /** Whether the water covers a point right now. */
+  covers(x: number, z: number): boolean {
+    return isUnderwater(this.#beach, x, z, this.#elapsed);
+  }
+
+  /** Height of the water's surface over a point, whether the sea or a wash on the sand. */
+  surfaceHeightAt(z: number): number {
+    return Math.max(waterLevel(this.#beach), beachHeightAt(this.#beach, z)) + LIFT;
+  }
+
   /** Advances the waves and resamples the surf along the beach. */
   update(delta: number): void {
     this.#elapsed += delta;
@@ -100,7 +110,7 @@ export class Sea {
 
     const positions: number[] = [];
     for (const z of rowsZ) {
-      const height = Math.max(waterLevel(beach), beachHeightAt(beach, z)) + LIFT;
+      const height = this.surfaceHeightAt(z);
       for (let column = 0; column <= grid.columns; column++) {
         positions.push(grid.minX + column * grid.stepX, height, z);
       }

@@ -4,6 +4,7 @@ import { World } from "./World.ts";
 import { COLORS } from "./scenario.ts";
 import { Character } from "./Character.ts";
 import { InputController } from "./InputController.ts";
+import { Splashes } from "./Splashes.ts";
 import sidewalkTextureUrl from "../../assets/sidewalk.png";
 
 export class Game {
@@ -14,6 +15,7 @@ export class Game {
   readonly world: World;
   readonly character: Character;
   readonly input: InputController;
+  readonly splashes = new Splashes();
 
   // Offset kept constant from the character so the view follows it. The height
   // stays above the tallest buildings so the camera never ends up inside one.
@@ -38,6 +40,7 @@ export class Game {
     this.character = new Character(this.scene, this.world.spawn);
     this.#loadCharacterModel();
     this.input = new InputController();
+    this.scene.add(this.splashes.group);
 
     window.addEventListener("resize", () => this.#onResize());
   }
@@ -119,6 +122,14 @@ export class Game {
       this.input.isRunning
     );
     this.world.update(delta);
+    const { x, z } = this.character.root.position;
+    this.splashes.update(delta, {
+      x,
+      z,
+      surfaceY: this.world.sea.surfaceHeightAt(z),
+      inWater: this.world.sea.covers(x, z),
+      running: this.input.isRunning,
+    });
     this.world.followTarget(this.character.root.position);
     this.#updateCamera();
     this.#lookTarget.copy(this.character.root.position).setY(this.character.root.position.y + this.cameraLookHeight);

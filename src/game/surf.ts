@@ -130,3 +130,8 @@ export function surfAt(beach: Beach, x: number, time: number): SurfState {
 export function maxReachZ(beach: Beach): number {
   return beach.shorelineZ + MAX_REACH * (beach.backZ - beach.shorelineZ);
 }
+
+/** Whether the sea or a wave's wash covers a point at a moment in time. */
+export function isUnderwater(beach: Beach, x: number, z: number, time: number): boolean {
+  return z <= surfAt(beach, x, time).front;
+}

@@ -152,10 +152,9 @@ describe("createScenario", () => {
     expect(beach.backZ - beach.shorelineZ).toBe(36);
     expect(height(beach.backZ + 0.01)).toBeGreaterThanOrEqual(0);
     expect(height(beach.shorelineZ)).toBeCloseTo(-beach.drop);
-    expect(scenario.bounds.minZ).toBe(beach.shorelineZ);
   });
 
-  it("walks the character down the sand to the water's edge", () => {
+  it("walks the character down the sand and a few meters into the sea", () => {
     // A lane down the beach clear of palms and umbrellas.
     const laneX = Array.from({ length: 160 }, (_, i) => -40 + i * 0.5).find((x) => {
       const lane = { minX: x - 0.6, maxX: x + 0.6, minZ: scenario.bounds.minZ, maxZ: scenario.spawn.z };
@@ -166,6 +165,9 @@ describe("createScenario", () => {
     walk(character, { x: 0, z: -1 }, 15);
 
     expect(character.root.position.z).toBeCloseTo(scenario.bounds.minZ + 0.5);
-    expect(character.root.position.y).toBeLessThan(-scenario.beach.drop + 0.1);
+    expect(character.root.position.z).toBeLessThan(scenario.beach.shorelineZ - 2);
+    // Wading, but no deeper than the knees.
+    expect(character.root.position.y).toBeLessThan(-scenario.beach.drop - 0.2);
+    expect(character.root.position.y).toBeGreaterThan(-scenario.beach.drop - 0.5);
   });
 });

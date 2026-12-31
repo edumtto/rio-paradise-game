@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Beach } from "./beach.ts";
-import { SURF_WIDTH, WAVE_PERIOD, maxReachZ, surfAt } from "./surf.ts";
+import { SURF_WIDTH, WAVE_PERIOD, isUnderwater, maxReachZ, surfAt } from "./surf.ts";
 
 const beach: Beach = { backZ: 0, shorelineZ: -36, drop: 1.8 };
 /** Share of the way across the beach, as in beach.ts: 0 at the sidewalk, 1 at the water. */
@@ -99,5 +99,17 @@ describe("surfAt", () => {
     const fronts = Array.from({ length: 40 }, (_, i) => surfAt(beach, i * 4, 10).front);
 
     expect(Math.max(...fronts) - Math.min(...fronts)).toBeGreaterThan(1);
+  });
+});
+
+describe("isUnderwater", () => {
+  it("is always true in the sea, never on the dry sand, and sometimes in between", () => {
+    const times = Array.from({ length: 200 }, (_, i) => i * 0.1);
+
+    expect(times.every((t) => isUnderwater(beach, 0, beach.shorelineZ - 0.5, t))).toBe(true);
+    expect(times.some((t) => isUnderwater(beach, 0, maxReachZ(beach) + 0.1, t))).toBe(false);
+    const washed = times.filter((t) => isUnderwater(beach, 0, beach.shorelineZ + 1, t)).length;
+    expect(washed).toBeGreaterThan(0);
+    expect(washed).toBeLessThan(times.length);
   });
 });
