@@ -71,6 +71,30 @@ describe("surfAt", () => {
     }
   });
 
+  it("brings each wave in at its own time and angle, but never two at once", () => {
+    // When the band of foam reaches the shore at a point, for the first 12 waves.
+    const arrivals = (x: number, count = 12) => {
+      const times: number[] = [];
+      let rolling = false;
+      for (let time = 0; times.length < count; time += 0.01) {
+        const { breakerStrength } = surfAt(beach, x, time);
+        if (rolling && breakerStrength === 0) times.push(time);
+        rolling = breakerStrength > 0;
+      }
+      return times;
+    };
+    const here = arrivals(0);
+    const along = arrivals(30, 16);
+
+    const gaps = here.slice(1).map((time, i) => time - here[i]!);
+    expect(Math.min(...gaps)).toBeGreaterThan(2.9);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(1);
+
+    // How much later each wave reaches x = 30 than x = 0, i.e. its angle.
+    const lags = here.map((time) => along.find((t) => Math.abs(t - time) < WAVE_PERIOD / 2)! - time);
+    expect(Math.max(...lags) - Math.min(...lags)).toBeGreaterThan(0.5);
+  });
+
   it("reaches different heights along the beach, so the wash front curves", () => {
     const fronts = Array.from({ length: 40 }, (_, i) => surfAt(beach, i * 4, 10).front);
 

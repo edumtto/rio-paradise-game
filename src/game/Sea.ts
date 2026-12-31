@@ -8,6 +8,8 @@ const OFFSHORE_ROWS = [200, 100, 50, 30, 20];
 const NEAR_SHORE = SURF_WIDTH + 3;
 /** Keeps the water just above the sand it covers, so they never cut into each other. */
 const LIFT = 0.03;
+/** How far the water's resting edge drifts above and below the shoreline. */
+const EDGE_WANDER = 1;
 /** Spacing along the beach of the surf samples sent to the shader every frame. */
 const SAMPLE_STEP = 1;
 
@@ -92,7 +94,7 @@ export class Sea {
     const rowsZ = OFFSHORE_ROWS.map((distance) => beach.shorelineZ - distance);
     // Same rows as the sand mesh, so the water lies on it exactly.
     const firstRow = Math.ceil((beach.backZ - beach.shorelineZ + NEAR_SHORE) / grid.stepZ);
-    for (let row = firstRow; beach.backZ - row * grid.stepZ <= maxReachZ(beach) + grid.stepZ; row--) {
+    for (let row = firstRow; beach.backZ - row * grid.stepZ <= maxReachZ(beach) + EDGE_WANDER + 1; row--) {
       rowsZ.push(beach.backZ - row * grid.stepZ);
     }
 
@@ -135,6 +137,7 @@ export class Sea {
       uShallow: { value: new THREE.Color(COLORS.shallow) },
       uFoam: { value: new THREE.Color(COLORS.foam) },
       uSheen: { value: new THREE.Color(COLORS.sheen) },
+      uEdgeWander: { value: EDGE_WANDER },
     };
 
     material.onBeforeCompile = (shader) => {
@@ -164,6 +167,11 @@ uniform vec3 uDeep;
 uniform vec3 uShallow;
 uniform vec3 uFoam;
 uniform vec3 uSheen;
+uniform float uEdgeWander;
+
+float breakerZ(float encoded) {
+  return uShoreZ - uSurfWidth * (1.0 - encoded);
+}
 
 float seaHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -187,39 +195,64 @@ float seaLace(vec2 p) {
 }
 `;
 
+// The water is drawn as layers, from the shore out, each with its own ragged,
+// drifting edge so none of them is ever a straight line:
+//   wash  - a thin, pale film on the sand with a lacy edge of foam
+//   foam  - the band rolling in from the break, its trail and old streaks
+//   water - turquoise shallows fading into deep, almost still water
 const FRAGMENT_COLOR = /* glsl */ `
 vec4 surf = texture2D(uSurf, vec2((vSea.x - uSurfMinX) / uSurfSpan, 0.5));
-float front = uShoreZ + surf.r * uReach;
-float sheen = uShoreZ + surf.g * uReach;
-float breaker = uShoreZ - uSurfWidth * (1.0 - surf.b);
 float z = vSea.y;
 float lace = seaLace(vSea);
-// The wash front is ragged, not a straight line.
-front += (lace - 0.5) * 0.35 * smoothstep(0.0, 0.1, surf.r);
+// Large, slow swells in every edge: -0.5 to 0.5.
+float wobble = seaNoise(vSea * vec2(0.07, 0.12) + vec2(uTime * 0.03, uTime * 0.01)) - 0.5;
+float offshore = uShoreZ - z;
 
-if (z > front) {
+// Wash: where the water ends on the sand. Even with no wave on the sand, the
+// edge drifts up and down around the shoreline.
+float shore = uShoreZ + wobble * 2.0 * uEdgeWander;
+float rushing = smoothstep(0.0, 0.1, surf.r);
+float front = shore + surf.r * uReach + (lace - 0.5) * mix(0.3, 0.7, rushing);
+float sheen = shore + surf.g * uReach;
+
+// Fade the edge over a few centimeters instead of cutting it off.
+float edgeFade = smoothstep(-0.12, 0.08, front - z);
+
+if (edgeFade <= 0.0) {
   // Bare sand: only darkened where a wave just slid back from.
   if (z > sheen) discard;
   diffuseColor = vec4(uSheen, 0.35 * smoothstep(0.0, 0.6, sheen - z));
 } else {
-  float offshore = uShoreZ - z;
-  vec3 water = mix(uShallow, uDeep, smoothstep(-2.0, 25.0, offshore));
-  // Thin at the shore and on the sand, so the sand shows through.
-  float alpha = mix(0.55, 1.0, smoothstep(0.0, 6.0, offshore));
+  // Water: shallows to deep, along a wavy line, with slow light and dark patches.
+  float drift = seaNoise(vSea * vec2(0.18, 0.3) - vec2(uTime * 0.02, 0.0)) - 0.5;
+  float depth = offshore + wobble * 8.0 + drift * 3.0;
+  vec3 water = mix(uShallow, uDeep, smoothstep(1.0, 24.0, depth));
+  water *= 0.92 + 0.16 * seaNoise(vSea * 0.1 + vec2(uTime * 0.015, -uTime * 0.01));
+  // Thin at the shore, so the sand shows through.
+  float alpha = mix(0.5, 1.0, smoothstep(0.0, 6.0, offshore + wobble * 3.0));
 
-  // Foam along the wash front, thickest while the wave rushes up.
+  // On the sand the wash is a pale, see-through film.
+  float film = 1.0 - smoothstep(-0.5, 1.5, offshore);
+  water = mix(water, mix(uShallow, uFoam, 0.5), film);
+  alpha = mix(alpha, 0.4, film);
+
+  // Foam along the wash's edge, thickest while it rushes up.
   float toFront = front - z;
-  float frontFoam = (1.0 - smoothstep(0.1, 0.5 + 1.2 * lace, toFront)) * mix(0.6, 1.0, surf.r);
-  // The band rolling in from the break, with a lacy trail behind it.
-  float band = 1.0 - smoothstep(0.3, 1.0 + 1.5 * lace, abs(z - breaker));
-  float trail = (1.0 - smoothstep(0.0, 4.0, breaker - z)) * step(z, breaker) * smoothstep(0.45, 0.75, lace);
-  float rolling = max(band, 0.7 * trail) * surf.a;
-  // Streaks of old foam all over the surf zone.
-  float streakLace = seaNoise(vSea * vec2(0.8, 2.6) + vec2(uTime * 0.2, -uTime * 0.25));
-  float streaks = smoothstep(0.72, 0.92, streakLace) * (1.0 - smoothstep(1.0, uSurfWidth + 1.0, offshore)) * 0.5;
+  float edgeFoam = (1.0 - smoothstep(0.05, 0.35 + 1.1 * lace, toFront)) * mix(0.55, 1.0, surf.r);
 
-  float foam = clamp(max(max(frontFoam, rolling), streaks), 0.0, 1.0);
-  diffuseColor = vec4(mix(water, uFoam, foam), max(alpha, foam * 0.95));
+  // The band rolling in from the break: bent, frayed, with a lacy trail behind it.
+  float fromBand = z - breakerZ(surf.b) + (lace - 0.5) * 1.4 + wobble * 1.5;
+  float band = 1.0 - smoothstep(0.2, 0.8 + 1.4 * lace, abs(fromBand));
+  float trail = (1.0 - smoothstep(0.0, 4.5, -fromBand)) * step(fromBand, 0.0) * smoothstep(0.45, 0.75, lace);
+  float rolling = max(band, 0.75 * trail) * surf.a;
+
+  // Streaks of old foam drifting over the surf zone.
+  float streakLace = seaNoise(vSea * vec2(0.8, 2.6) + vec2(uTime * 0.2, -uTime * 0.25));
+  float surfZone = 1.0 - smoothstep(1.0, uSurfWidth + 2.0, offshore + wobble * 4.0);
+  float streaks = smoothstep(0.7, 0.92, streakLace) * surfZone * 0.55;
+
+  float foam = clamp(max(max(edgeFoam, rolling), streaks), 0.0, 1.0);
+  diffuseColor = vec4(mix(water, uFoam, foam), max(alpha, foam * 0.95) * edgeFade);
 }
 `;
 
