@@ -86,9 +86,6 @@ export interface Scenario {
 
 export const COLORS = {
   sky: 0x9fd8f0,
-  ocean: 0x1f6f78,
-  shallowWater: 0x3fa39b,
-  foam: 0xf2f7f7,
   beachSidewalk: 0xf2efe6,
   asphalt: 0x4a4a4f,
   laneMarking: 0xf2c230,
@@ -129,7 +126,6 @@ const MOSAIC_MAX_Z = SIDEWALK_MAX_Z - CURB_WIDTH;
 const SHORELINE_Z = SIDEWALK_MIN_Z - 36;
 /** How far the sand slopes down from the sidewalk to the water. */
 const BEACH_DROP = 1.8;
-const WATER_Y = -BEACH_DROP;
 /** Height of the sidewalk and median above the streets and sand. */
 const CURB_HEIGHT = 0.15;
 /** Aspect ratio of `assets/sidewalk.png` (1161 x 750). */
@@ -166,11 +162,6 @@ function strip(minZ: number, maxZ: number, halfWidth = VISUAL_HALF_WIDTH): AABB 
 
 function createBeachSurfaces(): Surface[] {
   const surfaces: Surface[] = [
-    { rect: strip(SHORELINE_Z - 200, SHORELINE_Z, 300), color: COLORS.ocean, elevation: WATER_Y },
-    { rect: strip(SHORELINE_Z - 9, SHORELINE_Z, 300), color: COLORS.shallowWater, elevation: WATER_Y + 0.01 },
-    // Surf: the wash at the shore and a wave breaking farther out.
-    { rect: strip(SHORELINE_Z - 1.2, SHORELINE_Z, 300), color: COLORS.foam, elevation: WATER_Y + 0.02 },
-    { rect: strip(SHORELINE_Z - 6.5, SHORELINE_Z - 5.3, 300), color: COLORS.foam, elevation: WATER_Y + 0.02 },
     {
       rect: strip(MOSAIC_MIN_Z, MOSAIC_MAX_Z),
       color: COLORS.beachSidewalk,

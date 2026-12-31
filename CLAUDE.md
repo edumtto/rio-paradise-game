@@ -26,6 +26,9 @@ Blender is expected at `/Applications/Blender.app`; set `BLENDER=/path/to/blende
   avenue, city blocks, buildings, props, colliders, walkable bounds and spawn point.
   Seeded, so the layout is the same on every load. Change the map here.
 - `src/game/World.ts` — turns the scenario into meshes and lights; the sun follows the character
+- `src/game/beach.ts` — the sand's slope and color zones (pure functions)
+- `src/game/surf.ts` — wave timing: breakers rolling in and the wash over the wet sand (pure)
+- `src/game/Sea.ts` — water mesh and shader; samples `surf.ts` into a texture every frame
 - `src/game/collision.ts` — `AABB` type and overlap helpers
 - `src/game/Character.ts` — player movement (Shift to run), collision, facing and Walk/Run/Idle animation.
   `root` is the ground-level anchor; the loaded model (or a placeholder box) sits inside it.

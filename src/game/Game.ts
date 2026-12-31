@@ -118,6 +118,7 @@ export class Game {
       (x, z) => this.world.groundHeightAt(x, z),
       this.input.isRunning
     );
+    this.world.update(delta);
     this.world.followTarget(this.character.root.position);
     this.#updateCamera();
     this.#lookTarget.copy(this.character.root.position).setY(this.character.root.position.y + this.cameraLookHeight);

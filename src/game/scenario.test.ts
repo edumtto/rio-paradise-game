@@ -155,11 +155,6 @@ describe("createScenario", () => {
     expect(scenario.bounds.minZ).toBe(beach.shorelineZ);
   });
 
-  it("puts the sea surface at the water level", () => {
-    const ocean = scenario.surfaces.find((s) => s.color === COLORS.ocean)!;
-    expect(ocean.elevation).toBe(-scenario.beach.drop);
-  });
-
   it("walks the character down the sand to the water's edge", () => {
     // A lane down the beach clear of palms and umbrellas.
     const laneX = Array.from({ length: 160 }, (_, i) => -40 + i * 0.5).find((x) => {

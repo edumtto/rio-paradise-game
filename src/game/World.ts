@@ -4,6 +4,7 @@ import { beachHeightAt, sandColorAt } from "./beach.ts";
 import { createCementPixels, createCobblestonePixels, createSandPixels } from "./proceduralTextures.ts";
 import { boxBlocks, fadeOccluders, type Occluder } from "./occlusion.ts";
 import { PalmTrees } from "./palmTree.ts";
+import { Sea } from "./Sea.ts";
 import { createProceduralTexture } from "./textures.ts";
 import type { AABB } from "./collision.ts";
 import {
@@ -28,6 +29,8 @@ const SAND_STEP_Z = 0.5;
 const SAND_UNDERWATER = 10;
 /** Sand covered by one repeat of the grain texture. */
 const SAND_TILE = 2;
+/** The sea runs on past the sand along the beach, out to the horizon. */
+const SEA_EXTRA_COLUMNS = 60;
 
 /** The mosaic image only tiles left to right; the generated textures tile both ways. */
 const WRAP_Z: Record<SurfaceTexture["name"], THREE.Wrapping> = {
@@ -41,6 +44,7 @@ export class World {
   readonly scenario: Scenario;
   readonly sun: THREE.DirectionalLight;
   readonly palms: PalmTrees;
+  readonly sea: Sea;
   /** Buildings and palm crowns, which fade while they hide the character. */
   readonly #occluders: Occluder[] = [];
 
@@ -52,7 +56,8 @@ export class World {
   constructor(scene: THREE.Scene, scenario: Scenario = createScenario()) {
     this.scenario = scenario;
 
-    this.group.add(this.#createBaseGround(), this.#createSand());
+    this.sea = this.#createSea();
+    this.group.add(this.#createBaseGround(), this.#createSand(), this.sea.mesh);
     this.group.add(this.#createPlatforms(scenario.platforms));
     this.group.add(this.#createSurfaces(scenario.surfaces));
     this.setTexture("cobblestone", createProceduralTexture(createCobblestonePixels));
@@ -90,6 +95,11 @@ export class World {
   /** Fades buildings and palm crowns that hide `target` from `eye`, and restores the rest. */
   fadeOccluders(eye: THREE.Vector3, target: THREE.Vector3, delta: number): void {
     fadeOccluders(this.#occluders, eye, target, delta);
+  }
+
+  /** Animates what moves on its own, like the waves. */
+  update(delta: number): void {
+    this.sea.update(delta);
   }
 
   followTarget(position: THREE.Vector3): void {
@@ -225,6 +235,18 @@ export class World {
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: grain, vertexColors: true }));
     mesh.receiveShadow = true;
     return mesh;
+  }
+
+  /** The sea on the same columns and rows as the sand, so the wash lies right on it. */
+  #createSea(): Sea {
+    const { beach, bounds } = this.scenario;
+    const sandColumns = Math.ceil((bounds.maxX - bounds.minX + 2 * VISUAL_MARGIN) / SAND_STEP_X);
+    return new Sea(beach, {
+      minX: bounds.minX - VISUAL_MARGIN - SEA_EXTRA_COLUMNS * SAND_STEP_X,
+      stepX: SAND_STEP_X,
+      columns: sandColumns + 2 * SEA_EXTRA_COLUMNS,
+      stepZ: SAND_STEP_Z,
+    });
   }
 
   /** Boxes for the raised ground; their sides are the curbs, surfaces cover their tops. */
