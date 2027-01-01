@@ -1,4 +1,7 @@
-type Action = "up" | "down" | "left" | "right" | "run" | "interact";
+type Action = "up" | "down" | "left" | "right" | "run" | "interact" | "inventory" | "back";
+
+/** Actions that happen once per key press rather than while the key is held. */
+const ONE_SHOT: ReadonlySet<Action> = new Set<Action>(["interact", "inventory", "back"]);
 
 /** Normalized movement direction on the XZ plane. */
 export interface MoveVector {
@@ -19,6 +22,8 @@ const KEY_TO_ACTION: Record<string, Action> = {
   ShiftRight: "run",
   KeyE: "interact",
   Space: "interact",
+  KeyI: "inventory",
+  Escape: "back",
 };
 
 export class InputController {
@@ -29,10 +34,12 @@ export class InputController {
     right: false,
     run: false,
     interact: false,
+    inventory: false,
+    back: false,
   };
 
-  /** Set on each fresh press of an interact key, until `takeInteract` reads it. */
-  #interactPressed = false;
+  /** One-shot actions pressed since they were last read with `#take`. */
+  readonly #pressed = new Set<Action>();
 
   // The event target is injectable so tests can drive input without a browser.
   constructor(target: EventTarget = window) {
@@ -44,15 +51,27 @@ export class InputController {
     const action = KEY_TO_ACTION[event.code];
     if (!action) return;
     // Holding the key down repeats keydown; only the first one counts as a press.
-    if (action === "interact" && value && !this.actions.interact) this.#interactPressed = true;
+    if (ONE_SHOT.has(action) && value && !this.actions[action]) this.#pressed.add(action);
     this.actions[action] = value;
+  }
+
+  #take(action: Action): boolean {
+    return this.#pressed.delete(action);
   }
 
   /** Whether an interact key (E or Space) was pressed since the last call. */
   takeInteract(): boolean {
-    const pressed = this.#interactPressed;
-    this.#interactPressed = false;
-    return pressed;
+    return this.#take("interact");
+  }
+
+  /** Whether I, which opens and closes the inventory, was pressed since the last call. */
+  takeInventory(): boolean {
+    return this.#take("inventory");
+  }
+
+  /** Whether Escape, which closes menus, was pressed since the last call. */
+  takeBack(): boolean {
+    return this.#take("back");
   }
 
   /** Whether a Shift key is held to run. */

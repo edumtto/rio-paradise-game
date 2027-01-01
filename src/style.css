@@ -56,3 +56,211 @@ canvas {
 .hud-prompt[hidden] {
   display: none;
 }
+
+.hud-bag-hint {
+  position: absolute;
+  top: 64px;
+  left: 16px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 248, 232, 0.75);
+  font-size: 14px;
+  font-weight: bold;
+}
+
+/* --- Bag (inventory menu) --------------------------------------------------- */
+
+.inventory-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: rgba(20, 45, 60, 0.45);
+  backdrop-filter: blur(2px);
+  font-family: "Trebuchet MS", system-ui, sans-serif;
+  color: #4a3420;
+}
+
+.inventory-overlay[hidden] {
+  display: none;
+}
+
+.inventory-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(780px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  border-radius: 20px;
+  background: #fff8e8;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+
+.inventory-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px 10px 24px;
+  border-bottom: 2px solid #efdfbd;
+}
+
+.inventory-header h2 {
+  margin: 0;
+  font-size: 26px;
+}
+
+.inventory-usage {
+  flex: 1;
+  font-size: 15px;
+  font-weight: bold;
+  color: #8a6b48;
+}
+
+.inventory-close {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: #f1e2c2;
+  color: #4a3420;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.inventory-close:hover {
+  background: #e8d2a6;
+}
+
+.inventory-body {
+  display: grid;
+  grid-template-columns: minmax(200px, 280px) 1fr;
+  gap: 20px;
+  padding: 20px 24px;
+}
+
+.inventory-preview {
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 35%, #bfe6f5, #7fc3de 75%);
+  overflow: hidden;
+}
+
+.character-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 340px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.character-preview:active {
+  cursor: grabbing;
+}
+
+.inventory-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.inventory-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.inventory-slot {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 10%;
+  border: 3px solid #e2cfa5;
+  border-radius: 12px;
+  background: #f5e9cf;
+  cursor: pointer;
+}
+
+.inventory-slot.empty {
+  background: #f8efdc;
+  border-style: dashed;
+}
+
+.inventory-slot:hover {
+  border-color: #d7b77c;
+}
+
+.inventory-slot.selected {
+  border-color: #e58a2e;
+  border-style: solid;
+  box-shadow: 0 0 0 3px rgba(229, 138, 46, 0.25);
+}
+
+.inventory-slot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.inventory-count {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  font-size: 16px;
+  font-weight: bold;
+  text-shadow: 0 0 3px #fff8e8, 0 0 3px #fff8e8;
+}
+
+.inventory-details {
+  min-height: 96px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #f5e9cf;
+}
+
+.inventory-details h3 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.inventory-details p {
+  margin: 0 0 10px;
+}
+
+.inventory-hint {
+  color: #8a6b48;
+}
+
+.inventory-discard {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 999px;
+  background: #e58a2e;
+  color: #fff;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.inventory-discard:hover {
+  background: #cf7520;
+}
+
+.inventory-footer {
+  padding: 0 24px 16px;
+  font-size: 14px;
+  color: #8a6b48;
+}
+
+@media (max-width: 640px) {
+  .inventory-body {
+    grid-template-columns: 1fr;
+  }
+
+  .character-preview {
+    min-height: 220px;
+  }
+}

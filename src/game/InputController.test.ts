@@ -78,4 +78,19 @@ describe("InputController", () => {
     press(target, "Space");
     expect(input.takeInteract()).toBe(true);
   });
+
+  it("reads I (inventory) and Escape (back) once per press, separately from interact", () => {
+    const target = new EventTarget();
+    const input = new InputController(target);
+
+    press(target, "KeyI");
+    press(target, "KeyI"); // auto-repeat while held
+    expect(input.takeInteract()).toBe(false);
+    expect(input.takeInventory()).toBe(true);
+    expect(input.takeInventory()).toBe(false);
+
+    press(target, "Escape");
+    expect(input.takeBack()).toBe(true);
+    expect(input.takeBack()).toBe(false);
+  });
 });

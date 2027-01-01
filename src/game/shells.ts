@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { ShellKind, ShellSpec } from "./scenario.ts";
+import type { InventoryItem } from "./Inventory.ts";
 
 // Seashells washed up near the water, like the ones covering Rio's beaches
 // after the tide: ribbed cockles, smooth clams with growth lines, fan-shaped
@@ -163,6 +164,18 @@ export function findNearestShell(
     }
   });
   return nearest;
+}
+
+const SHELL_NAMES: Record<ShellKind, string> = {
+  cockle: "Cockle",
+  clam: "Clam",
+  scallop: "Scallop",
+  mussel: "Mussel",
+};
+
+/** The inventory item for a kind of shell; shells of one kind stack together. */
+export function shellItem(kind: ShellKind): InventoryItem {
+  return { id: kind, name: SHELL_NAMES[kind] };
 }
 
 /** Height of the ground at a point on the XZ plane. */

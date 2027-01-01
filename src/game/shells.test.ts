@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { ShellKind, ShellSpec } from "./scenario.ts";
-import { Shells, createShellGeometry, findNearestShell, shellColorAt } from "./shells.ts";
+import { Shells, createShellGeometry, findNearestShell, shellColorAt, shellItem } from "./shells.ts";
 
 function spec(overrides: Partial<ShellSpec> = {}): ShellSpec {
   return { x: 0, z: 0, kind: "cockle", rotation: 0, size: 0.3, base: 0xf3e4c8, accent: 0xd98a4a, ...overrides };
@@ -96,5 +96,12 @@ describe("Shells", () => {
 
     expect(mesh.position.y).toBeCloseTo(0.1);
     expect(mesh.rotation.x).toBeCloseTo(-Math.atan(0.1));
+  });
+});
+
+describe("shellItem", () => {
+  it("names each kind, with the kind as the id so shells of a kind stack", () => {
+    expect(shellItem("scallop")).toEqual({ id: "scallop", name: "Scallop" });
+    expect(new Set(KINDS.map((kind) => shellItem(kind).name)).size).toBe(KINDS.length);
   });
 });
