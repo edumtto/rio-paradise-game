@@ -62,4 +62,20 @@ describe("InputController", () => {
     press(target, "ShiftRight", "keyup");
     expect(input.isRunning).toBe(false);
   });
+
+  it("reports each press of E or Space once, ignoring key repeat", () => {
+    const target = new EventTarget();
+    const input = new InputController(target);
+
+    expect(input.takeInteract()).toBe(false);
+
+    press(target, "KeyE");
+    press(target, "KeyE"); // auto-repeat while held
+    expect(input.takeInteract()).toBe(true);
+    expect(input.takeInteract()).toBe(false);
+
+    press(target, "KeyE", "keyup");
+    press(target, "Space");
+    expect(input.takeInteract()).toBe(true);
+  });
 });

@@ -66,6 +66,7 @@ FPS = 24
 WALK_FRAMES = 24  # one full cycle (two steps)
 RUN_FRAMES = 16  # one full cycle (two strides)
 IDLE_FRAMES = 48
+PICKUP_FRAMES = 32  # plays once: crouch, grab, stand up and look at the find
 
 
 def bone_head(name):
@@ -693,11 +694,43 @@ def idle_pose(armature, phase):
         set_rotation(armature, f"Thigh.{suffix}", (X, 0))
 
 
+def ease(t):
+    t = clamp(t, 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def pickup_pose(armature, phase):
+    """Squats down, reaches the ground in front with the right hand (grabbing at about
+    45% of the clip), then stands up holding the find in front of the chest. The squat
+    keeps the feet planted: the shin bends back twice as far as the thigh swings forward."""
+    t = phase / (2 * math.pi)
+    down = ease(t / 0.4) * (1 - ease((t - 0.5) / 0.3))  # 0 standing, 1 crouched at the ground
+    show = ease((t - 0.55) / 0.35)  # bring the hand up to look at it
+
+    squat = 70 * down
+    for suffix in ("L", "R"):
+        set_rotation(armature, f"Thigh.{suffix}", (X, -squat))
+        set_rotation(armature, f"Shin.{suffix}", (X, 2 * squat))
+        set_rotation(armature, f"Foot.{suffix}", (X, -squat))
+    set_hips_offset(armature, (0, 0, -0.25 * down))
+    set_rotation(armature, "Spine", (X, 60 * down + 4 * show))
+    set_rotation(armature, "Head", (X, -10 * down + 12 * show))
+
+    # Right arm: hanging, then reaching down past the knees, then raised in front of the chest.
+    set_rotation(armature, "UpperArm.R", (X, -78 * down - 50 * show), (Y, -10 * down + 16 * show))
+    set_rotation(armature, "LowerArm.R", (X, -2 * down - 85 * show))
+    set_rotation(armature, "Hand.R", (X, -10 * down - 20 * show))
+    # Left arm rests on the knee while crouched.
+    set_rotation(armature, "UpperArm.L", (X, -45 * down))
+    set_rotation(armature, "LowerArm.L", (X, -8 - 35 * down))
+
+
 # Action name -> (frames per cycle, pose function, keyframe step).
 ANIMATIONS = {
     "Walk": (WALK_FRAMES, walk_pose, 2),
     "Idle": (IDLE_FRAMES, idle_pose, 4),
     "Run": (RUN_FRAMES, run_pose, 2),
+    "PickUp": (PICKUP_FRAMES, pickup_pose, 2),
 }
 
 

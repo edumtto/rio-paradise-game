@@ -170,4 +170,27 @@ describe("createScenario", () => {
     expect(character.root.position.y).toBeLessThan(-scenario.beach.drop - 0.2);
     expect(character.root.position.y).toBeGreaterThan(-scenario.beach.drop - 0.5);
   });
+
+  it("scatters shells on the damp and wet sand near the water, clear of everything else", () => {
+    const { shells, beach } = scenario;
+    expect(shells.length).toBeGreaterThanOrEqual(25);
+
+    for (const shell of shells) {
+      expect(shell.z).toBeGreaterThan(beach.shorelineZ);
+      expect(shell.z).toBeLessThan(beach.shorelineZ + 8);
+      expect(isInside(boxAround(shell.x, shell.z, 0, 0), scenario.bounds)).toBe(true);
+      expect(scenario.colliders.some((box) => overlaps(box, boxAround(shell.x, shell.z, shell.size, shell.size)))).toBe(false);
+    }
+    for (const [i, a] of shells.entries()) {
+      for (const b of shells.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(0.5);
+    }
+    expect(new Set(shells.map((shell) => shell.kind)).size).toBe(4);
+  });
+
+  it("adds the shells without moving anything placed before them", () => {
+    expect(scenario.umbrellas[0]).toEqual({ x: expect.any(Number), z: expect.any(Number), color: expect.any(Number) });
+    expect(scenario.colliders.length).toBe(
+      scenario.buildings.length + scenario.kiosks.length + scenario.palms.length + scenario.umbrellas.length
+    );
+  });
 });

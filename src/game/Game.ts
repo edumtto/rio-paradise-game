@@ -2,10 +2,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { World } from "./World.ts";
 import { COLORS } from "./scenario.ts";
-import { Character } from "./Character.ts";
+import { Character, PICKUP_REACH } from "./Character.ts";
 import { InputController } from "./InputController.ts";
 import { Splashes } from "./Splashes.ts";
+import { Hud } from "./Hud.ts";
 import sidewalkTextureUrl from "../../assets/sidewalk.png";
+
+/** How close a shell must be for the character to pick it up. */
+const SHELL_PICKUP_RANGE = PICKUP_REACH + 1;
 
 export class Game {
   readonly clock: THREE.Clock;
@@ -16,6 +20,11 @@ export class Game {
   readonly character: Character;
   readonly input: InputController;
   readonly splashes = new Splashes();
+  readonly hud: Hud;
+  /** Shells picked up so far. */
+  collected = 0;
+  /** The shell in the character's hand between grabbing it and putting it away. */
+  #heldShell: THREE.Mesh | null = null;
 
   // Offset kept constant from the character so the view follows it. The height
   // stays above the tallest buildings so the camera never ends up inside one.
@@ -23,6 +32,7 @@ export class Game {
   /** Point on the character the camera aims at (roughly chest height). */
   readonly cameraLookHeight = 1.2;
   readonly #lookTarget = new THREE.Vector3();
+  readonly #handPosition = new THREE.Vector3();
 
   constructor(container: HTMLElement) {
     this.clock = new THREE.Clock();
@@ -41,6 +51,7 @@ export class Game {
     this.#loadCharacterModel();
     this.input = new InputController();
     this.scene.add(this.splashes.group);
+    this.hud = new Hud(container);
 
     window.addEventListener("resize", () => this.#onResize());
   }
@@ -110,8 +121,30 @@ export class Game {
     this.renderer.setAnimationLoop(() => this.#tick());
   }
 
+  /** Picks up the closest shell within reach, if any, when E or Space is pressed. */
+  #handleInteract(): void {
+    const { x, z } = this.character.root.position;
+    const nearby = this.character.isBusy ? null : this.world.shells.nearest(x, z, SHELL_PICKUP_RANGE);
+    this.hud.setPrompt(nearby === null ? null : "Press E to pick up the shell");
+
+    if (!this.input.takeInteract() || nearby === null) return;
+    const spec = this.world.shells.specs[nearby]!;
+    this.character.pickUp(spec, {
+      onGrab: () => {
+        this.#heldShell = this.world.shells.take(nearby);
+      },
+      onDone: () => {
+        if (this.#heldShell) this.world.shells.stow(this.#heldShell);
+        this.#heldShell = null;
+        this.collected++;
+        this.hud.setShells(this.collected);
+      },
+    });
+  }
+
   #tick(): void {
     const delta = this.clock.getDelta();
+    this.#handleInteract();
 
     this.character.update(
       delta,
@@ -122,6 +155,7 @@ export class Game {
       this.input.isRunning
     );
     this.world.update(delta);
+    if (this.#heldShell) this.#heldShell.position.copy(this.character.handPosition(this.#handPosition));
     const { x, z } = this.character.root.position;
     this.splashes.update(delta, {
       x,

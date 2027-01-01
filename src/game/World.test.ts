@@ -168,4 +168,14 @@ describe("World", () => {
       expect(roots[i]!.position.y).toBeCloseTo(world.groundHeightAt(x, z));
     });
   });
+
+  it("lays the shells on the sand, where they can be picked up", () => {
+    const world = new World(new THREE.Scene());
+    const { shells } = world;
+    const spec = shells.specs[0]!;
+
+    expect(shells.group.children).toHaveLength(shells.specs.length);
+    expect(shells.group.children[0]!.position.y).toBeCloseTo(world.groundHeightAt(spec.x, spec.z));
+    expect(shells.nearest(spec.x, spec.z, 0.1)).toBe(0);
+  });
 });

@@ -1,4 +1,4 @@
-type Action = "up" | "down" | "left" | "right" | "run";
+type Action = "up" | "down" | "left" | "right" | "run" | "interact";
 
 /** Normalized movement direction on the XZ plane. */
 export interface MoveVector {
@@ -17,6 +17,8 @@ const KEY_TO_ACTION: Record<string, Action> = {
   ArrowRight: "right",
   ShiftLeft: "run",
   ShiftRight: "run",
+  KeyE: "interact",
+  Space: "interact",
 };
 
 export class InputController {
@@ -26,7 +28,11 @@ export class InputController {
     left: false,
     right: false,
     run: false,
+    interact: false,
   };
+
+  /** Set on each fresh press of an interact key, until `takeInteract` reads it. */
+  #interactPressed = false;
 
   // The event target is injectable so tests can drive input without a browser.
   constructor(target: EventTarget = window) {
@@ -36,7 +42,17 @@ export class InputController {
 
   #setAction(event: KeyboardEvent, value: boolean): void {
     const action = KEY_TO_ACTION[event.code];
-    if (action) this.actions[action] = value;
+    if (!action) return;
+    // Holding the key down repeats keydown; only the first one counts as a press.
+    if (action === "interact" && value && !this.actions.interact) this.#interactPressed = true;
+    this.actions[action] = value;
+  }
+
+  /** Whether an interact key (E or Space) was pressed since the last call. */
+  takeInteract(): boolean {
+    const pressed = this.#interactPressed;
+    this.#interactPressed = false;
+    return pressed;
   }
 
   /** Whether a Shift key is held to run. */

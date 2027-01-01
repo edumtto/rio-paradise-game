@@ -7,6 +7,7 @@ import { PalmTrees } from "./palmTree.ts";
 import { Sea } from "./Sea.ts";
 import { Umbrellas } from "./umbrella.ts";
 import { Kiosks } from "./kiosk.ts";
+import { Shells } from "./shells.ts";
 import { createProceduralTexture } from "./textures.ts";
 import type { AABB } from "./collision.ts";
 import {
@@ -49,6 +50,7 @@ export class World {
   readonly sea: Sea;
   readonly umbrellas: Umbrellas;
   readonly kiosks: Kiosks;
+  readonly shells: Shells;
   /** Buildings and palm crowns, which fade while they hide the character. */
   readonly #occluders: Occluder[] = [];
 
@@ -71,6 +73,7 @@ export class World {
     this.umbrellas = new Umbrellas(scenario.umbrellas, (x, z) => this.groundHeightAt(x, z));
     this.kiosks = new Kiosks(scenario.kiosks, (x, z) => this.groundHeightAt(x, z));
     this.#occluders.push(...this.kiosks.occluders);
+    this.shells = new Shells(scenario.shells, (x, z) => this.groundHeightAt(x, z));
     this.group.add(this.#createBuildings(), this.#createBeachProps());
 
     this.sun = this.#createSun();
@@ -323,6 +326,8 @@ export class World {
     group.add(this.umbrellas.group);
 
     group.add(this.kiosks.group);
+
+    group.add(this.shells.group);
 
     return group;
   }

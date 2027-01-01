@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { Character } from "./Character.ts";
+import { Character, PICKUP_REACH } from "./Character.ts";
 import type { AABB } from "./collision.ts";
 
 const BOUNDS: AABB = { minX: -10, maxX: 10, minZ: -10, maxZ: 10 };
@@ -154,5 +154,53 @@ describe("Character", () => {
 
     expect(character.root.children).toEqual([model]);
     expect(character.facing).toBeCloseTo(Math.PI / 2, 2);
+  });
+
+  it("picks up an object: steps up to it, grabs it partway, then stands up", () => {
+    const character = createCharacter();
+    const events: string[] = [];
+
+    const started = character.pickUp({ x: 0, z: 1.2 }, {
+      onGrab: () => events.push("grab"),
+      onDone: () => events.push("done"),
+    });
+    expect(started).toBe(true);
+    expect(character.isBusy).toBe(true);
+
+    for (let t = 0; t < 0.5; t += 1 / 60) character.update(1 / 60, { x: 0, z: 0 }, BOUNDS);
+    expect(character.root.position.z).toBeCloseTo(1.2 - PICKUP_REACH, 2);
+    expect(events).toEqual([]);
+
+    for (let t = 0; t < 0.2; t += 1 / 60) character.update(1 / 60, { x: 0, z: 0 }, BOUNDS);
+    expect(events).toEqual(["grab"]);
+
+    for (let t = 0; t < 1; t += 1 / 60) character.update(1 / 60, { x: 0, z: 0 }, BOUNDS);
+    expect(events).toEqual(["grab", "done"]);
+    expect(character.isBusy).toBe(false);
+  });
+
+  it("ignores movement and new pickups while picking something up", () => {
+    const character = createCharacter();
+    character.pickUp({ x: 0, z: PICKUP_REACH });
+
+    expect(character.pickUp({ x: 3, z: 3 })).toBe(false);
+    character.update(0.3, { x: 1, z: 0 }, BOUNDS);
+    expect(character.root.position.x).toBe(0);
+  });
+
+  it("turns to face what it picks up", () => {
+    const character = createCharacter();
+    character.pickUp({ x: PICKUP_REACH, z: 0 });
+
+    for (let t = 0; t < 0.5; t += 1 / 60) character.update(1 / 60, { x: 0, z: 0 }, BOUNDS);
+    expect(character.facing).toBeCloseTo(Math.PI / 2, 2);
+  });
+
+  it("holds things in front of its chest without a model", () => {
+    const character = createCharacter();
+    const hand = character.handPosition(new THREE.Vector3());
+
+    expect(hand.z).toBeCloseTo(PICKUP_REACH);
+    expect(hand.y).toBeCloseTo(1);
   });
 });

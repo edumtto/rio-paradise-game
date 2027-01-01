@@ -16,3 +16,43 @@ body {
 canvas {
   display: block;
 }
+
+#app {
+  position: relative;
+}
+
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: "Trebuchet MS", system-ui, sans-serif;
+  color: #4a3420;
+}
+
+.hud-count,
+.hud-prompt {
+  position: absolute;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 248, 232, 0.9);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  font-weight: bold;
+}
+
+.hud-count {
+  top: 16px;
+  left: 16px;
+  font-size: 22px;
+}
+
+.hud-prompt {
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 18px;
+  white-space: nowrap;
+}
+
+.hud-prompt[hidden] {
+  display: none;
+}

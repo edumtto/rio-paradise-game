@@ -61,6 +61,22 @@ export interface UmbrellaSpec {
   color: number;
 }
 
+export type ShellKind = "cockle" | "clam" | "scallop" | "mussel";
+
+/** A seashell lying on the sand near the water, waiting to be picked up. */
+export interface ShellSpec {
+  x: number;
+  z: number;
+  kind: ShellKind;
+  /** Rotation around Y, so shells lie every which way. */
+  rotation: number;
+  /** Length of its longest side, in world units. */
+  size: number;
+  /** Main color of the shell and the color of its bands, rays and hinge. */
+  base: number;
+  accent: number;
+}
+
 export interface KioskSpec {
   x: number;
   z: number;
@@ -81,6 +97,7 @@ export interface Scenario {
   palms: PalmSpec[];
   umbrellas: UmbrellaSpec[];
   kiosks: KioskSpec[];
+  shells: ShellSpec[];
   colliders: AABB[];
 }
 
@@ -99,6 +116,39 @@ export const COLORS = {
 const BUILDING_COLORS = [0xf2e6d0, 0xe8c9a0, 0xd9a38f, 0xc9d6df, 0xa8c3b0, 0xf0d78c, 0xe0e0e0, 0xb7a99a];
 const UMBRELLA_COLORS = [0xe94f37, 0xf6c445, 0x3a86ff, 0x2ec4b6, 0xff7eb6];
 const KIOSK_ROOF_COLORS = [0x2f9e6a, 0x2a9d8f];
+
+/**
+ * Shell colors like a Brazilian beach after the tide: cream and white, orange,
+ * peach, pink, lilac and blue-grey clams, yellow cockles and blue-black mussels.
+ * Each pair is a main color and its accent.
+ */
+const SHELL_COLORS: Record<ShellKind, readonly (readonly [number, number])[]> = {
+  cockle: [
+    [0xf3e4c8, 0xd98a4a],
+    [0xf2a65a, 0xc4622d],
+    [0xf6d36b, 0xe08a2e],
+    [0xf4c6a5, 0xd77a5e],
+    [0xefe9df, 0xb59a86],
+  ],
+  clam: [
+    [0xd9d2e3, 0x8a7aa6],
+    [0xf1e7dc, 0x9e8c9c],
+    [0xb9c3d6, 0x5f6f8f],
+    [0xf2c4c4, 0xc97a86],
+    [0xf7f2ea, 0xd2a27a],
+  ],
+  scallop: [
+    [0xf0a2a8, 0xd65a6a],
+    [0xf5b06a, 0xd8572a],
+    [0xf4ece2, 0xe0898f],
+    [0xc69ad1, 0x7d4a92],
+  ],
+  mussel: [
+    [0x2b2f45, 0x6a5d8f],
+    [0x1e2333, 0x4a6b8f],
+  ],
+};
+const SHELL_KINDS: readonly ShellKind[] = ["cockle", "cockle", "clam", "clam", "scallop", "mussel"];
 
 const BLOCK_WIDTH = 20;
 const BLOCK_DEPTH = 16;
@@ -150,6 +200,14 @@ const KIOSK_XS = [-36, -12, 12, 36];
 const KIOSK_FOOTPRINT = 2.9;
 const UMBRELLA_COUNT = 36;
 const UMBRELLA_MIN_DISTANCE = 3.5;
+/** Little groups of shells washed up together, like the tide leaves them. */
+const SHELL_CLUSTERS = 22;
+const SHELLS_PER_CLUSTER = [1, 3] as const;
+const SHELL_CLUSTER_RADIUS = 1;
+const SHELL_MIN_DISTANCE = 0.55;
+/** Shells lie on the damp and wet sand, from the waterline up to a little past the wash. */
+const SHELL_MIN_Z = SHORELINE_Z + 0.4;
+const SHELL_MAX_Z = SHORELINE_Z + 7;
 
 function pick<T>(random: () => number, items: readonly T[]): T {
   return items[Math.floor(random() * items.length)]!;
@@ -157,6 +215,10 @@ function pick<T>(random: () => number, items: readonly T[]): T {
 
 function between(random: () => number, min: number, max: number): number {
   return min + random() * (max - min);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }
 
 function strip(minZ: number, maxZ: number, halfWidth = VISUAL_HALF_WIDTH): AABB {
@@ -348,6 +410,40 @@ function createUmbrellas(random: () => number): UmbrellaSpec[] {
   return umbrellas;
 }
 
+function createShells(random: () => number, keepClear: readonly AABB[]): ShellSpec[] {
+  const shells: ShellSpec[] = [];
+
+  for (let cluster = 0; cluster < SHELL_CLUSTERS; cluster++) {
+    const centerX = between(random, -HALF_WIDTH + 2, HALF_WIDTH - 2);
+    const centerZ = between(random, SHELL_MIN_Z, SHELL_MAX_Z);
+    const count = Math.round(between(random, SHELLS_PER_CLUSTER[0], SHELLS_PER_CLUSTER[1]));
+
+    for (let i = 0; i < count; i++) {
+      const angle = random() * Math.PI * 2;
+      const distance = i === 0 ? 0 : between(random, SHELL_MIN_DISTANCE, SHELL_CLUSTER_RADIUS);
+      const x = centerX + Math.cos(angle) * distance;
+      const z = clamp(centerZ + Math.sin(angle) * distance, SHELL_MIN_Z, SHELL_MAX_Z);
+      const kind = pick(random, SHELL_KINDS);
+      const [base, accent] = pick(random, SHELL_COLORS[kind]);
+      const shell: ShellSpec = {
+        x,
+        z,
+        kind,
+        rotation: random() * Math.PI * 2,
+        size: kind === "mussel" ? between(random, 0.45, 0.55) : between(random, 0.38, 0.5),
+        base,
+        accent,
+      };
+
+      const crowded = shells.some((other) => Math.hypot(other.x - x, other.z - z) < SHELL_MIN_DISTANCE);
+      const blocked = keepClear.some((box) => overlaps(box, boxAround(x, z, shell.size, shell.size)));
+      if (!crowded && !blocked) shells.push(shell);
+    }
+  }
+
+  return shells;
+}
+
 export function createScenario(seed = 2016): Scenario {
   const random = createRandom(seed);
   const { blocks, buildings } = createBlocks(random);
@@ -381,6 +477,9 @@ export function createScenario(seed = 2016): Scenario {
     ...umbrellas.map((u) => boxAround(u.x, u.z, 0.3, 0.3)),
   ];
 
+  // Shells come last so adding them leaves the rest of the seeded layout as it was.
+  const shells = createShells(random, colliders);
+
   const spawn = { x: 0, z: (SIDEWALK_MIN_Z + SIDEWALK_MAX_Z) / 2 };
   if (colliders.some((box) => overlaps(box, boxAround(spawn.x, spawn.z, 1, 1)))) {
     throw new Error("Scenario spawn point is blocked");
@@ -397,6 +496,7 @@ export function createScenario(seed = 2016): Scenario {
     palms,
     umbrellas,
     kiosks,
+    shells,
     colliders,
   };
 }

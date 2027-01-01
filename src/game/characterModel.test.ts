@@ -63,4 +63,14 @@ describe("boy.glb", () => {
     expect(animated.some((name) => name.startsWith("ThighL"))).toBe(true);
     expect(animated.some((name) => name.startsWith("ThighR"))).toBe(true);
   });
+
+  it("has a PickUp clip that reaches down with the right arm", () => {
+    const clip = THREE.AnimationClip.findByName(gltf.animations, "PickUp")!;
+
+    expect(clip).toBeDefined();
+    expect(clip.duration).toBeGreaterThan(1);
+    expect(clip.duration).toBeLessThan(2);
+    expect(clip.tracks.some((track) => track.name.startsWith("UpperArmR"))).toBe(true);
+    expect(clip.tracks.some((track) => track.name.startsWith("Hips") && track.name.endsWith(".position"))).toBe(true);
+  });
 });
