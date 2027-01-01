@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "check": "tsc && vitest run",
     "model:build": "\"${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}\" -b --factory-startup --python-exit-code 1 -P tools/blender/build_character.py --",
+    "model:import": "\"${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}\" -b --factory-startup --python-exit-code 1 -P tools/blender/import_character.py --",
     "model:export": "\"${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}\" -b assets/character/boy.blend --python-exit-code 1 -P tools/blender/export_character.py",
     "model:add-animations": "\"${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}\" -b assets/character/boy.blend --python-exit-code 1 -P tools/blender/add_animations.py"
   },

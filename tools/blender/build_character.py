@@ -581,7 +581,7 @@ def build_clothes(parts):
 # --- Armature -----------------------------------------------------------------------
 
 
-def build_armature():
+def build_armature(bones=BONES):
     data = bpy.data.armatures.new("BoyRig")
     data.display_type = "OCTAHEDRAL"
     armature = bpy.data.objects.new("BoyRig", data)
@@ -590,7 +590,7 @@ def build_armature():
 
     bpy.context.view_layer.objects.active = armature
     bpy.ops.object.mode_set(mode="EDIT")
-    for name, (head, tail, parent) in BONES.items():
+    for name, (head, tail, parent) in bones.items():
         bone = data.edit_bones.new(name)
         bone.head, bone.tail = head, tail
         bone.roll = 0
@@ -707,13 +707,13 @@ def pickup_pose(armature, phase):
     down = ease(t / 0.4) * (1 - ease((t - 0.5) / 0.3))  # 0 standing, 1 crouched at the ground
     show = ease((t - 0.55) / 0.35)  # bring the hand up to look at it
 
-    squat = 70 * down
+    squat = 80 * down
     for suffix in ("L", "R"):
         set_rotation(armature, f"Thigh.{suffix}", (X, -squat))
         set_rotation(armature, f"Shin.{suffix}", (X, 2 * squat))
         set_rotation(armature, f"Foot.{suffix}", (X, -squat))
-    set_hips_offset(armature, (0, 0, -0.25 * down))
-    set_rotation(armature, "Spine", (X, 60 * down + 4 * show))
+    set_hips_offset(armature, (0, 0, -0.31 * down))
+    set_rotation(armature, "Spine", (X, 68 * down + 4 * show))
     set_rotation(armature, "Head", (X, -10 * down + 12 * show))
 
     # Right arm: hanging, then reaching down past the knees, then raised in front of the chest.
